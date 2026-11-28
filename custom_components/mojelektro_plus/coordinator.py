@@ -478,6 +478,9 @@ class MojElektroCoordinator(DataUpdateCoordinator[Snapshot]):
             await self._import_statistics()
         finally:
             self.job_progress = None
+            # The task is still "running" while this block executes; drop the
+            # handle first so entities written below see the job as finished.
+            self._job = None
             self.store.async_schedule_save()
             if not self._unloading:
                 self.notify()

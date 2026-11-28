@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.1
+
+Fixes found while testing 0.2.0.
+
+- "This month" and "Last 12 months" now end on the latest day Moj Elektro has published (for example "1 – 27 Nov 2026"), so days that are simply not published yet no longer show as missing or make the period look partial.
+- Custom ranges are checked before loading: a missing date, an end date before the start date, more than 800 days, or a range before the oldest available data each get a clear message in English or Slovenian. The dates you typed stay so you can correct them, and the date pickers stop at the latest day with data.
+- If a period cannot be loaded, the page no longer shows the previous period's figures under the new heading, and range errors from the server appear in the page's language.
+- Messages about a rejected range disappear when you choose another period.
+- The History download sensor no longer stays on "running" after the download has finished.
+
 ## 0.2.0
 
 A clearer Moj Elektro page.

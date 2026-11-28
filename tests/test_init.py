@@ -237,6 +237,18 @@ async def test_shared_panel_lifecycle(hass, fake_api):
     assert PANEL_URL not in panels(hass)
 
 
+async def test_backfill_sensor_leaves_running_when_job_ends(hass, fake_api):
+    entry = make_entry(history=2)
+    await setup(hass, entry)
+    coordinator = entry.runtime_data
+    assert coordinator.async_start_backfill(restart=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    # The job's final update must not leave the sensor on "running" until the
+    # next scheduled refresh.
+    assert not coordinator.backfill_running
+    assert state(hass, "backfill").state == "complete"
+
+
 async def test_unload_cancels_running_backfill(hass, fake_api):
     entry = make_entry(history=12)
     entry.add_to_hass(hass)

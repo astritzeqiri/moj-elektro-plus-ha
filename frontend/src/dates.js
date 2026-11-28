@@ -47,11 +47,13 @@ export function ljubljanaToday(now = new Date()) {
 export const PRESETS = ["latest", "last7", "last30", "thisMonth", "prevMonth", "last12"];
 
 /**
- * Resolve a preset to an inclusive range. Rolling presets end on the latest
- * day with data (readings are delayed), so they never start with empty days.
+ * Resolve a preset to an inclusive range. Every preset ends on the latest day
+ * with data (readings are delayed), so days that are simply not published yet
+ * never count as missing. "This month" is therefore "1st to latest day".
  */
 export function presetRange(preset, latestDay, today) {
   const anchor = latestDay || addDays(today, -1);
+  const upTo = (start) => (anchor < start ? start : minDate(anchor, today));
   switch (preset) {
     case "latest":
       return { start: anchor, end: anchor };
@@ -59,14 +61,18 @@ export function presetRange(preset, latestDay, today) {
       return { start: addDays(anchor, -6), end: anchor };
     case "last30":
       return { start: addDays(anchor, -29), end: anchor };
-    case "thisMonth":
-      return { start: monthStart(today), end: today };
+    case "thisMonth": {
+      const start = monthStart(today);
+      return { start, end: upTo(start) };
+    }
     case "prevMonth": {
       const start = addMonths(today, -1);
       return { start, end: addDays(monthStart(today), -1) };
     }
-    case "last12":
-      return { start: addMonths(today, -11), end: today };
+    case "last12": {
+      const start = addMonths(today, -11);
+      return { start, end: upTo(start) };
+    }
     default:
       throw new Error(`unknown preset ${preset}`);
   }

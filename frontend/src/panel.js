@@ -39,6 +39,8 @@ const PRESET_UNITS = {
   last12: { unit: "month", n: 12 },
 };
 const STARTING_CODES = new Set(["unknown_command", "not_found"]);
+// Must match views.MAX_RANGE_DAYS on the server.
+const MAX_RANGE_DAYS = 800;
 
 function readStoredMeter() {
   try {
@@ -74,6 +76,7 @@ export class MojElektroPanel extends HTMLElement {
       showTable: false,
       active: null,
       notice: null,
+      draft: null, // custom dates as typed, kept when they are rejected
     };
     this._seq = 0;
     this._startRetries = 0;
@@ -247,6 +250,8 @@ export class MojElektroPanel extends HTMLElement {
     s.unit = PRESET_UNITS[preset];
     s.customOpen = false;
     s.active = null;
+    s.notice = null;
+    s.draft = null;
     this._loadData();
   }
 
@@ -254,9 +259,9 @@ export class MojElektroPanel extends HTMLElement {
   _stepBounds() {
     const s = this._state;
     if (!s.start) return { prev: false, next: false };
-    const today = ljubljanaToday();
     const meter = this._meter;
-    const last = s.unit?.unit === "month" ? today : meter?.latest_day || today;
+    // Days after the latest reading are not published yet, not missing.
+    const last = meter?.latest_day || addDays(ljubljanaToday(), -1);
     const first = meter?.earliest_allowed || "0000-01-01";
     return { prev: s.start > first, next: s.end < last, first, last };
   }
@@ -272,7 +277,15 @@ export class MojElektroPanel extends HTMLElement {
     s.unit = unit;
     s.preset = "custom";
     s.active = null;
+    s.notice = null;
+    s.draft = null;
     this._loadData();
+  }
+
+  /** Server errors as text in the page's language. */
+  _errorText(err) {
+    if (err?.code === "invalid_format") return this._t("rangeUnavailable");
+    return err?.message || String(err);
   }
 
   async _loadData() {
@@ -296,7 +309,12 @@ export class MojElektroPanel extends HTMLElement {
     } catch (err) {
       if (seq !== this._seq) return;
       s.dataLoading = false;
-      s.error = err?.message || String(err);
+      s.error = this._errorText(err);
+      // Never show another period's figures under the new heading.
+      if (s.data && (s.data.start !== s.start || s.data.end !== s.end)) {
+        s.data = null;
+        s.active = null;
+      }
     }
     this._render();
   }
@@ -382,9 +400,13 @@ export class MojElektroPanel extends HTMLElement {
     const start = root.getElementById("start")?.value;
     const end = root.getElementById("end")?.value;
     const s = this._state;
-    if (!isValidDate(start) || !isValidDate(end) || end < start) {
-      s.notice = { kind: "error", text: this._t("errorTitle") };
+    const problem = this._rangeProblem(start, end);
+    if (problem) {
+      s.draft = { start, end };
+      s.customOpen = true;
+      s.notice = { kind: "error", text: problem, field: true };
       this._render();
+      this.shadowRoot.getElementById(problem === this._t("rangeEndBeforeStart") ? "end" : "start")?.focus();
       return;
     }
     s.preset = "custom";
@@ -392,8 +414,20 @@ export class MojElektroPanel extends HTMLElement {
     s.end = end;
     s.unit = { unit: "day", n: spanDays(start, end) };
     s.notice = null;
+    s.draft = null;
     s.active = null;
     this._loadData();
+  }
+
+  /** Why a typed custom range cannot be shown, or null when it can. */
+  _rangeProblem(start, end) {
+    const t = this._t;
+    if (!isValidDate(start) || !isValidDate(end)) return t("rangeInvalidDate");
+    if (end < start) return t("rangeEndBeforeStart");
+    if (spanDays(start, end) > MAX_RANGE_DAYS) return t("rangeTooLong", { max: MAX_RANGE_DAYS });
+    const first = this._meter?.earliest_allowed;
+    if (first && end < first) return t("rangeTooEarly", { date: formatDay(this._lang, first, { dateStyle: "medium" }) });
+    return null;
   }
 
   async _refresh(range) {
@@ -404,7 +438,7 @@ export class MojElektroPanel extends HTMLElement {
       await this._ws("refresh", payload);
       s.notice = { kind: "info", text: this._t("started") };
     } catch (err) {
-      s.notice = { kind: "error", text: err?.message || String(err) };
+      s.notice = { kind: "error", text: this._errorText(err) };
     }
     this._render();
     this._reload();
@@ -414,7 +448,7 @@ export class MojElektroPanel extends HTMLElement {
     try {
       await this._ws("backfill", { entry_id: this._state.entryId });
     } catch (err) {
-      this._state.notice = { kind: "error", text: err?.message || String(err) };
+      this._state.notice = { kind: "error", text: this._errorText(err) };
     }
     this._reload();
   }
@@ -439,7 +473,7 @@ export class MojElektroPanel extends HTMLElement {
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
-      s.notice = { kind: "error", text: err?.message || String(err) };
+      s.notice = { kind: "error", text: this._errorText(err) };
       this._render();
     }
   }
@@ -507,6 +541,8 @@ export class MojElektroPanel extends HTMLElement {
     const admin = !!this._hass?.user?.is_admin;
     const multi = s.meters.length > 1;
     const custom = s.preset === "custom";
+    const maxDay = meter?.latest_day || ljubljanaToday();
+    const invalid = s.notice?.field ? 'aria-invalid="true" aria-describedby="range-notice"' : "";
     return `
       <section class="controls" aria-label="${e(t("range"))}">
         ${
@@ -528,12 +564,12 @@ export class MojElektroPanel extends HTMLElement {
           <button class="chip" data-action="custom" aria-expanded="${!!s.customOpen}" aria-controls="custom-fields" aria-pressed="${custom}">${e(t("presets.custom"))}</button>
         </div>
         <div class="custom-fields" id="custom-fields" ${s.customOpen ? "" : "hidden"}>
-          <label class="field">${e(t("from"))}<input id="start" type="date" value="${e(s.start)}" min="${e(meter?.earliest_allowed || "")}"></label>
-          <label class="field">${e(t("to"))}<input id="end" type="date" value="${e(s.end)}"></label>
+          <label class="field">${e(t("from"))}<input id="start" type="date" value="${e(s.draft?.start ?? s.start)}" min="${e(meter?.earliest_allowed || "")}" max="${e(maxDay)}" ${invalid}></label>
+          <label class="field">${e(t("to"))}<input id="end" type="date" value="${e(s.draft?.end ?? s.end)}" min="${e(meter?.earliest_allowed || "")}" max="${e(maxDay)}" ${invalid}></label>
           <button data-action="apply-range">${e(t("apply"))}</button>
         </div>
       </section>
-      ${s.notice ? `<div class="banner ${s.notice.kind === "error" ? "warn" : "info"}" role="status">${e(s.notice.text)}</div>` : ""}
+      ${s.notice ? `<div class="banner ${s.notice.kind === "error" ? "warn" : "info"}" id="range-notice" role="${s.notice.kind === "error" ? "alert" : "status"}">${e(s.notice.text)}</div>` : ""}
       ${this._periodHeader(meter, admin, multi)}
       ${this._dataSection(meter, admin)}
       ${this._statusLine(meter, admin)}

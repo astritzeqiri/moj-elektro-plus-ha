@@ -80,7 +80,10 @@ function makeHass({ meters = [meter("a", "House"), meter("b", "Cottage")], admin
     callWS: vi.fn(async (msg) => {
       calls.push(msg);
       const kind = msg.type.split("/")[1];
-      if (fail[kind]) throw new Error(fail[kind]);
+      if (fail[kind]) {
+        const f = fail[kind];
+        throw typeof f === "string" ? new Error(f) : Object.assign(new Error(f.message), { code: f.code });
+      }
       if (kind === "meters") return { meters };
       if (kind === "data") return dataFor(msg);
       if (kind === "csv") return { filename: "x.csv", csv: "a,b\n" };
@@ -115,6 +118,7 @@ beforeEach(() => {
   } catch {}
 });
 afterEach(() => {
+  vi.useRealTimers();
   document.body.innerHTML = "";
 });
 
@@ -232,6 +236,49 @@ describe("interaction", () => {
     root.querySelector("[data-action=apply-range]").click();
     await flush();
     expect(calls.length).toBe(before);
+    // A specific message, and the typed dates stay so they can be corrected.
+    expect(root.querySelector("#range-notice").textContent).toContain("end date is before the start date");
+    expect(root.querySelector("#custom-fields").hidden).toBe(false);
+    expect(root.querySelector("#start").value).toBe("2026-03-09");
+    expect(root.querySelector("#end").value).toBe("2026-03-01");
+    expect(root.querySelector("#end").getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("limits custom ranges to what the server can show", async () => {
+    const { root, calls } = await mount();
+    const before = calls.length;
+    root.querySelector("#start").value = "2024-01-01";
+    root.querySelector("#end").value = "2026-04-09";
+    root.querySelector("[data-action=apply-range]").click();
+    await flush();
+    expect(calls.length).toBe(before);
+    expect(root.querySelector("#range-notice").textContent).toContain("at most 800 days");
+    expect(root.querySelector("#end").getAttribute("max")).toBe("2026-04-09");
+  });
+
+  it("clears a range message when another period is chosen", async () => {
+    const { root } = await mount();
+    root.querySelector("#start").value = "";
+    root.querySelector("[data-action=apply-range]").click();
+    await flush();
+    expect(root.querySelector("#range-notice")).not.toBeNull();
+    root.querySelector('[data-preset="last7"]').click();
+    await flush();
+    expect(root.querySelector("#range-notice")).toBeNull();
+  });
+
+  it("never shows the previous period's figures after a failed load", async () => {
+    const fail = {};
+    const { root } = await mount({ fail });
+    expect(root.querySelector(".summary")).not.toBeNull();
+    fail.data = { code: "invalid_format", message: "Choose at most 800 days." };
+    root.querySelector('[data-preset="last7"]').click();
+    await flush();
+    expect(root.querySelector(".summary")).toBeNull();
+    const alert = root.querySelector("[role=alert]").textContent;
+    // Server validation text is replaced by a message in the page's language.
+    expect(alert).toContain("This period cannot be shown");
+    expect(alert).not.toContain("800 days");
   });
 
   it("supports keyboard navigation of the chart", async () => {
@@ -345,15 +392,30 @@ describe("period stepping", () => {
     expect(last.start.endsWith("-01")).toBe(true);
     expect(last.start.slice(0, 7)).toBe(months);
   });
+
+  it("steps forward into the current month only up to the latest data", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-04-10T10:00:00Z"));
+    const { root, calls } = await mount();
+    root.querySelector('[data-preset="prevMonth"]').click();
+    await flush();
+    root.querySelector('[data-action=step][data-dir="1"]').click();
+    await flush();
+    const last = calls.filter((c) => c.type.endsWith("/data")).at(-1);
+    expect(last).toMatchObject({ start: "2026-04-01", end: "2026-04-09" });
+    expect(root.querySelector('[data-action=step][data-dir="1"]').disabled).toBe(true);
+  });
 });
 
 describe("helpers", () => {
   it("resolves presets from the latest available day", () => {
     expect(presetRange("latest", "2026-04-09", "2026-04-10")).toEqual({ start: "2026-04-09", end: "2026-04-09" });
     expect(presetRange("last7", "2026-04-09", "2026-04-10")).toEqual({ start: "2026-04-03", end: "2026-04-09" });
-    expect(presetRange("thisMonth", "2026-04-09", "2026-04-10")).toEqual({ start: "2026-04-01", end: "2026-04-10" });
+    // Month presets end on the latest data: unpublished days are not missing.
+    expect(presetRange("thisMonth", "2026-04-09", "2026-04-10")).toEqual({ start: "2026-04-01", end: "2026-04-09" });
+    expect(presetRange("thisMonth", "2026-03-31", "2026-04-01")).toEqual({ start: "2026-04-01", end: "2026-04-01" });
     expect(presetRange("prevMonth", "2026-04-09", "2026-04-10")).toEqual({ start: "2026-03-01", end: "2026-03-31" });
-    expect(presetRange("last12", "2026-04-09", "2026-04-10")).toEqual({ start: "2025-05-01", end: "2026-04-10" });
+    expect(presetRange("last12", "2026-04-09", "2026-04-10")).toEqual({ start: "2025-05-01", end: "2026-04-09" });
     expect(presetRange("latest", null, "2026-01-01")).toEqual({ start: "2025-12-31", end: "2025-12-31" });
   });
 
