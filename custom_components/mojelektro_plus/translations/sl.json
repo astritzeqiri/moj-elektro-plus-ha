@@ -58,6 +58,20 @@
     "step": {
       "init": {
         "title": "Možnosti Moj Elektro Plus",
+        "description": "Obračun je neobvezen. Cene se shranjujejo kot različice z datumom začetka, zato pretekli računi ostanejo pravilni, ko se cene spremenijo.",
+        "menu_options": {
+          "general": "Splošne nastavitve",
+          "billing": "Obračun elektrike",
+          "supplier": "Cene dobavitelja (dodaj različico)",
+          "selectra": "Samodejne cene dobavitelja (Selectra)",
+          "contributions": "Prispevki, trošarina in DDV (dodaj različico)",
+          "power": "Dogovorjena moč (dodaj različico)",
+          "network": "Ročna omrežnina (dodaj različico)",
+          "remove_version": "Odstrani različico cen"
+        }
+      },
+      "general": {
+        "title": "Možnosti Moj Elektro Plus",
         "data": {
           "history_months": "Uvoz zgodovine (celotni koledarski meseci)",
           "refresh_hours": "Interval osveževanja (ure)",
@@ -68,7 +82,139 @@
           "refresh_hours": "Najmanj 1 ura. Meritve so objavljene z zamikom (običajno naslednji dan), zato pogostejše osveževanje ne prinese sprotnih podatkov.",
           "sidebar": "Ena skupna stran za vsa merilna mesta."
         }
+      },
+      "billing": {
+        "title": "Obračun elektrike",
+        "description": "Oceni račun iz zakasnjenih 15-minutnih meritev. Omrežnina je iz priloženih podatkov Agencije za energijo (URO); cene dobavitelja, prispevke in dogovorjeno moč vnesete pod drugimi možnostmi (cene dobavitelja lahko tudi iz Selectre).",
+        "data": {
+          "enabled": "Izračunaj stroške elektrike",
+          "supplier_source": "Cene dobavitelja",
+          "user_group": "Uporabniška skupina omrežja",
+          "forecast_method": "Način napovedi",
+          "excess_power_charged": "Distributer mi zaračunava presežno moč"
+        },
+        "data_description": {
+          "user_group": "Gospodinjstva na nizki napetosti brez merjenja moči so skupina 0 (glejte račun).",
+          "forecast_method": "Kako se preostali dnevi meseca ocenijo iz popolnih dni.",
+          "excess_power_charged": "Po pravilih URO je presežna moč samo informativna, dokler dogovorjene moči ne spremenite sami. Če se zaračunava, je ta integracija ne zna izračunati in jo z opozorilom izpusti."
+        }
+      },
+      "supplier": {
+        "title": "Cene dobavitelja",
+        "description": "Vnesite cene iz ponudbe ali računa. Veljajo od datuma začetka naprej; prejšnji dnevi obdržijo svoje cene. Cene vnesite brez DDV ali označite, da vključujejo DDV.",
+        "data": {
+          "valid_from": "Velja od",
+          "supplier": "Dobavitelj",
+          "package": "Paket",
+          "kind": "Vrsta tarife",
+          "et": "Enotna tarifa (ET)",
+          "vt": "Višja tarifa (VT)",
+          "mt": "Nižja tarifa (MT)",
+          "margin": "Pribitek na tržno ceno",
+          "monthly_fee": "Mesečno nadomestilo dobavitelja",
+          "includes_vat": "Cene vključujejo DDV"
+        },
+        "data_description": {
+          "margin": "Samo za dinamične pakete: prišteje se 15-minutni borzni ceni za dan vnaprej. Borzne cene posreduje Selectra in zahtevajo plačljiv paket Selectra; brezplačni žeton za Home Assistant jih ne vključuje.",
+          "monthly_fee": "Pustite prazno, če ga paket nima.",
+          "valid_from": "Prvi dan, ko veljajo te cene. Če cen še ni, se začne pri vaši prvi shranjeni meritvi, da so ocenjeni tudi pretekli dnevi. Dan, ki že ima cene, jih nadomesti."
+        }
+      },
+      "contributions": {
+        "title": "Prispevki, trošarina in DDV",
+        "description": "Vrednosti z računa, brez DDV. Veljajo od datuma začetka naprej.",
+        "data": {
+          "valid_from": "Velja od",
+          "market_operator": "Prispevek za operaterja trga",
+          "energy_efficiency": "Prispevek za energetsko učinkovitost",
+          "excise": "Trošarina",
+          "ove_spte": "Prispevek za OVE in SPTE",
+          "vat_percent": "Stopnja DDV"
+        },
+        "data_description": {
+          "ove_spte": "Na kW obračunske moči za prispevek in mesec.",
+          "valid_from": "Prvi dan, ko veljajo te cene. Če cen še ni, se začne pri vaši prvi shranjeni meritvi, da so ocenjeni tudi pretekli dnevi. Dan, ki že ima cene, jih nadomesti."
+        }
+      },
+      "power": {
+        "title": "Dogovorjena moč",
+        "description": "Dogovorjena obračunska moč po časovnih blokih, kot na računu (Moj Elektro navaja priključno moč {connection_power} kW, ki ni obračunska moč). Blok z večjo številko ne sme imeti manjše moči kot blok z manjšo.",
+        "data": {
+          "valid_from": "Velja od",
+          "block_1": "Blok 1",
+          "block_2": "Blok 2",
+          "block_3": "Blok 3",
+          "block_4": "Blok 4",
+          "block_5": "Blok 5",
+          "contribution_kw": "Obračunska moč za prispevek OVE-SPTE"
+        },
+        "data_description": {
+          "valid_from": "Prvi dan, ko veljajo te cene. Če cen še ni, se začne pri vaši prvi shranjeni meritvi, da so ocenjeni tudi pretekli dnevi. Dan, ki že ima cene, jih nadomesti."
+        }
+      },
+      "network": {
+        "title": "Ročna omrežnina",
+        "description": "Potrebno le, če se račun razlikuje od priloženih tarif URO. Postavke brez DDV, prenos in distribucija skupaj. Velja od datuma začetka naprej.",
+        "data": {
+          "valid_from": "Velja od",
+          "energy_1": "Omrežnina za energijo, blok 1",
+          "energy_2": "Omrežnina za energijo, blok 2",
+          "energy_3": "Omrežnina za energijo, blok 3",
+          "energy_4": "Omrežnina za energijo, blok 4",
+          "energy_5": "Omrežnina za energijo, blok 5",
+          "power_1": "Omrežnina za moč, blok 1",
+          "power_2": "Omrežnina za moč, blok 2",
+          "power_3": "Omrežnina za moč, blok 3",
+          "power_4": "Omrežnina za moč, blok 4",
+          "power_5": "Omrežnina za moč, blok 5"
+        },
+        "data_description": {
+          "valid_from": "Prvi dan, ko veljajo te cene. Če cen še ni, se začne pri vaši prvi shranjeni meritvi, da so ocenjeni tudi pretekli dnevi. Dan, ki že ima cene, jih nadomesti."
+        }
+      },
+      "remove_version": {
+        "title": "Odstrani različico cen",
+        "description": "Do začetka naslednje znova velja prejšnja različica.",
+        "data": {
+          "version": "Različica"
+        }
+      },
+      "selectra": {
+        "title": "Samodejne cene dobavitelja (Selectra)",
+        "description": "Vmesnik Selectra lahko posreduje cene vašega paketa. Brezplačen žeton za Home Assistant dobite na {register_url} (brezplačni paket: 60 zahtev na mesec). Stalne cene dobavitelja se preverijo približno enkrat na teden, ob izbiri paketa pa se porabi še nekaj zahtev. Borzne cene za dinamične pakete zahtevajo plačljiv paket Selectra. Shranjen žeton: {token_stored}. Pustite prazno, da obdržite shranjenega. Nato odgovorite na vprašanja Selectre in izberite dobavitelja in paket.",
+        "data": {
+          "selectra_token": "Žeton API Selectra"
+        }
+      },
+      "selectra_question": {
+        "title": "Izberite paket",
+        "description": "{questions}\n\nOdgovori gredo neposredno v Selectro; nič ni izbrano namesto vas.",
+        "data": {
+          "answer_1": "Vaš odgovor",
+          "answer_2": "Odgovor na vprašanje 2",
+          "answer_3": "Odgovor na vprašanje 3",
+          "answer_4": "Odgovor na vprašanje 4"
+        }
       }
+    },
+    "error": {
+      "price_required": "Vnesite ceno.",
+      "power_required": "Vnesite moč, večjo od nič.",
+      "power_order": "Blok ne sme imeti večje moči kot blok z večjo številko.",
+      "dynamic_needs_selectra": "Dinamični paketi potrebujejo 15-minutne borzne cene iz Selectre, za kar je potreben žeton s plačljivim paketom (brezplačni paket za Home Assistant jih ne vključuje). Najprej dodajte žeton ali paket vnesite kot enotno ali dvotarifno ceno.",
+      "selectra_token_required": "Vnesite žeton Selectra.",
+      "invalid_answer": "Neveljaven odgovor.",
+      "answer_required": "Izberite odgovor.",
+      "date_required": "Izberite dan, od katerega veljajo te cene."
+    },
+    "abort": {
+      "no_versions": "Ni različic cen za odstranitev.",
+      "selectra_invalid_auth": "Selectra je zavrnila žeton.",
+      "selectra_not_in_plan": "Vaš paket Selectra tega ne vključuje. Borzne cene za dinamične pakete zahtevajo plačljiv paket Selectra.",
+      "selectra_rate_limited": "Dosežena je omejitev zahtev Selectra. Poskusite pozneje.",
+      "selectra_package_unavailable": "Selectra tega paketa ne zna oceniti.",
+      "selectra_unsupported_offer": "Te vrste ponudbe še ni mogoče izračunati (podprti so enotna tarifa in VT/MT). Cene vnesite ročno.",
+      "selectra_unavailable": "Selectra trenutno ni dosegljiva."
     }
   },
   "entity": {
@@ -123,6 +269,97 @@
           "complete": "Končano",
           "error": "Napaka"
         }
+      },
+      "daily_cost": {
+        "name": "Dnevni strošek"
+      },
+      "weekly_cost": {
+        "name": "Tedenski strošek"
+      },
+      "monthly_cost": {
+        "name": "Mesečni strošek"
+      },
+      "yearly_cost": {
+        "name": "Letni strošek"
+      },
+      "total_energy_cost": {
+        "name": "Skupni strošek energije"
+      },
+      "projected_monthly_bill": {
+        "name": "Napoved mesečnega računa"
+      },
+      "projected_monthly_consumption": {
+        "name": "Napoved mesečne porabe"
+      },
+      "average_daily_cost": {
+        "name": "Povprečni dnevni strošek"
+      },
+      "current_electricity_price": {
+        "name": "Trenutna cena elektrike"
+      },
+      "current_network_energy_price": {
+        "name": "Trenutna omrežnina za energijo"
+      },
+      "current_total_variable_price": {
+        "name": "Trenutna skupna spremenljiva cena"
+      },
+      "current_tariff_block": {
+        "name": "Trenutni časovni blok",
+        "state": {
+          "1": "1",
+          "2": "2",
+          "3": "3",
+          "4": "4",
+          "5": "5"
+        }
+      },
+      "average_effective_price": {
+        "name": "Povprečna dejanska cena"
+      },
+      "supplier_energy_cost": {
+        "name": "Strošek energije dobavitelja"
+      },
+      "network_energy_cost": {
+        "name": "Omrežnina za energijo"
+      },
+      "network_power_cost": {
+        "name": "Omrežnina za moč"
+      },
+      "excess_power_cost": {
+        "name": "Strošek presežne moči"
+      },
+      "contributions_cost": {
+        "name": "Prispevki"
+      },
+      "supplier_fee": {
+        "name": "Nadomestilo dobavitelja"
+      },
+      "vat_cost": {
+        "name": "DDV"
+      },
+      "tariff_source": {
+        "name": "Vir cen",
+        "state": {
+          "manual": "Ročno",
+          "selectra": "Selectra"
+        }
+      },
+      "tariff_last_updated": {
+        "name": "Zadnja posodobitev cen"
+      },
+      "billing_data_coverage": {
+        "name": "Pokritost podatkov za obračun"
+      },
+      "billing_status": {
+        "name": "Stanje obračuna",
+        "state": {
+          "ok": "V redu",
+          "no_data": "Ni podatkov",
+          "missing_tariffs": "Manjkajo cene",
+          "stale_prices": "Zastarele cene",
+          "error": "Napaka",
+          "disabled": "Izklopljeno"
+        }
       }
     },
     "button": {
@@ -159,6 +396,38 @@
           "name": "Končni datum",
           "description": "Zadnji dan (vključno)."
         }
+      }
+    }
+  },
+  "selector": {
+    "supplier_source": {
+      "options": {
+        "manual": "Vnesene ročno",
+        "selectra": "Samodejno (Selectra)"
+      }
+    },
+    "user_group": {
+      "options": {
+        "0": "0 – nizka napetost brez merjenja moči (gospodinjstva)",
+        "1": "1 – nizka napetost z merjenjem moči",
+        "2": "2 – nizka napetost na zbiralkah TP",
+        "3": "3 – srednja napetost",
+        "4": "4 – srednja napetost na zbiralkah RTP"
+      }
+    },
+    "forecast_method": {
+      "options": {
+        "current_month": "Povprečje popolnih dni tega meseca",
+        "rolling_7": "Zadnjih 7 popolnih dni",
+        "rolling_30": "Zadnjih 30 popolnih dni",
+        "weekday_profile": "Profil po dnevih v tednu (zadnjih 8 tednov)"
+      }
+    },
+    "supplier_kind": {
+      "options": {
+        "et": "Enotna tarifa (ET)",
+        "vtmt": "Dve tarifi (VT/MT)",
+        "dynamic": "Dinamična (tržna cena + pribitek)"
       }
     }
   }

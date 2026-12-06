@@ -33,6 +33,7 @@ Bring your **Moj Elektro** meter data into Home Assistant: 15-minute readings, u
 - **Honest numbers** — missing readings stay missing (never zero), partial periods are labelled with their coverage, and Moj Elektro's quality flags (estimated, unread, …) are shown.
 - **Import and export** — exported energy appears when your meter reports it. A meter without an export register says so instead of showing zero.
 - **Slovenian time** — days and months follow Europe/Ljubljana whatever timezone Home Assistant runs in, including daylight-saving days with 92 or 100 intervals.
+- **Electricity costs (optional)** — month-to-date cost, projected monthly bill, daily costs and a bill breakdown for Slovenian households: supplier energy, network energy and power per time block, contributions, excise duty, supplier fee and VAT. Off until you turn it on.
 - **Private** — your token stays on the Home Assistant server; the browser, logs and diagnostics never see it.
 - **English and Slovenian.**
 
@@ -131,6 +132,8 @@ Open **Moj Elektro** in the sidebar. It starts on the **latest day with data**, 
 - **Refresh** and **Re-download this period** (administrators) fetch new or corrected readings.
 - **Export CSV** — UTC and Europe/Ljubljana timestamps, kWh and kW averages, and a status per interval: `ok`, `flagged` or `missing`, with the quality codes.
 
+- **Electricity costs** (when billing is on) — the bill for the period you pick: a past month shows that month's bill, the current month shows the cost so far and the projected bill, and any other range shows its cost with monthly fixed charges counted only for its days. Each shows every charge, the subtotal, VAT and total, next to consumption, price per kWh and coverage. There is also a € toggle on the daily and monthly charts, a daily cost table, your tariffs and a monthly history where selecting a month opens its bill. Every amount is calculated by Home Assistant, not in the browser.
+
 The page follows your Home Assistant theme and language (English or Slovenian) and works on phones.
 
 ## Entities
@@ -149,7 +152,9 @@ One device per meter, with:
 | Last successful refresh, Data age, This month data coverage, History download | diagnostic entities |
 | Refresh (button) | checks for new readings now |
 
-None of the energy sensors has a state class, on purpose: Home Assistant would otherwise record yesterday's consumption at the moment it arrives. Long-term history comes from the statistics below.
+With billing on, the device also gets cost sensors (EUR): daily, weekly, monthly, yearly and total energy cost, projected monthly bill and consumption, average daily cost; current electricity, network-energy and total variable price, current tariff block and average effective price; the month-to-date breakdown (supplier energy, network energy, network power, excess power, contributions, supplier fee, VAT); and diagnostic tariff source, tariff last updated, billing data coverage and billing status. See [Costs](#costs).
+
+None of the energy or cost sensors has a state class, on purpose: Home Assistant would otherwise record yesterday's consumption at the moment it arrives. Long-term history comes from the statistics below.
 
 ## Energy dashboard
 
@@ -163,11 +168,45 @@ Go to **Settings → Dashboards → Energy**, add a grid connection, and choose 
 > [!TIP]
 > The Energy dashboard opens on **today**, which stays empty because Moj Elektro publishes readings a day or more later. Use the **‹** arrow at the bottom to go back a day, or the **⋮** menu to switch to a week, month or year.
 
+With billing on, a third statistic holds the **energy cost**: `mojelektro_plus:<meter>_energy_cost` (EUR). In the grid consumption's settings choose **Use an entity tracking the total costs** and pick "*name* energy cost". It contains only the energy-dependent charges including VAT (supplier energy, network energy, contributions, excise duty) at the hour the energy was used. Monthly fixed charges (network power, OVE-SPTE, supplier fee) and forecasts are never part of it, so it never jumps when a month starts or a forecast changes. Hours without a complete price are left out rather than counted as free. When you change a tariff, the statistic is rewritten from the stored readings.
+
 When Moj Elektro adds or corrects readings, the affected hours are rewritten, so restarts and repeated downloads never count anything twice. The Energy dashboard groups days by Home Assistant's own timezone, while the sidebar page uses Europe/Ljubljana days.
 
 ## Costs
 
-Not included in this version. Supplier tariffs, network charges (omrežnina), taxes and billing arrangements are not part of meter data, so euro amounts can't be worked out from consumption alone. Home Assistant also does not allow a price to be attached to imported statistics like these.
+Billing is **optional and off by default**; upgrading changes nothing until you turn it on. Open the entry's **Configure** → **Electricity billing**, switch it on and pick your network user group (group 0 for most households), then add your prices under the other menu entries. **[Step-by-step setup guide](docs/billing-setup.md)**: where each value is on your bill, and how to answer Selectra's questions. Costs are **estimates** from delayed readings and the prices you configure; your invoice stays authoritative.
+
+### Where the prices come from
+
+| Part of the bill | Source |
+| --- | --- |
+| Network energy and network power (omrežnina, transmission + distribution) for user groups 0–4 | A versioned dataset bundled with the integration, transcribed from the Energy Agency's (URO) published tariffs, from 1 October 2024 (the five time blocks). It includes the temporary reductions for block 1. An **override** lets you enter your own rates from any date. |
+| Supplier energy price and monthly fee | **Entered manually** (single tariff ET, VT/MT, or dynamic = market price + margin), or **automatic** from [Selectra's electricity planning API](https://api.selectra.com/ha/register) |
+| Market operator, energy efficiency and OVE-SPTE contributions, excise duty, VAT | Entered manually from your bill (VAT defaults to 22 %) |
+| Contracted (agreed billing) power per block and OVE-SPTE billing power | Entered manually from your bill. Moj Elektro only reports the connection power, which is not the billing power. |
+
+Every price list is stored as **versions with a start date**: a new version applies from its date and earlier days keep their prices, so past bills and statistics stay correct. A missing price is never treated as zero: the affected totals show as unknown, and the **Billing status** sensor and the page say which price is missing.
+
+### What is calculated
+
+- **Time blocks, seasons and holidays:** the five network blocks follow the URO schedule for the date (the 2024 scheme until 31 December 2026, the new scheme from 1 January 2027), with the high season November–February, Slovenian public holidays and weekends as work-free days, and daylight-saving days of 92 or 100 intervals. VT/MT follows the supplier schedule (VT on working days 6:00–22:00).
+- **Network power** is charged for the blocks that occur in the month, prorated by day when the contracted power or tariff changes mid-month.
+- **Excess power** is shown for information only. Under the URO rules it is not charged until you change your contracted power yourself; if your distributor does charge it, tick that option: the integration cannot verify the calculation, so it then leaves it out and says so.
+- Each invoice line is rounded to the cent and VAT is calculated on their sum, as on the bill. A real Petrol invoice (November 2026, €175.42) is reproduced to the cent in the tests.
+- **The projected bill** extends the average of complete days (this month, or the last 7 or 30 days, or a weekday profile) over the remaining days of the month, using the same tariffs, and adds the full monthly fixed charges once. Incomplete days are never counted as low-consumption days.
+
+### Automatic supplier prices (Selectra)
+
+Under **Automatic supplier prices (Selectra)** enter a token ([free for Home Assistant](https://api.selectra.com/ha/register); the free plan allows 60 requests a month) and answer Selectra's questions to choose your supplier and package. Choosing the package uses a few requests once. After that the integration checks the price about **once a week** (fixed supplier prices rarely change), retries the next day after a failure, and waits a week after errors that cannot fix themselves, such as a rejected token. It keeps the last prices if Selectra is unreachable and flags them as out of date after two missed weekly checks. The token is stored like the Moj Elektro token and never leaves the server.
+
+**Dynamic packages** (market price + margin) need Selectra's raw 15-minute day-ahead prices, which are only in Selectra's **paid plans**; the free Home Assistant token does not include them. With a paid plan they are fetched daily. Without one, the billing status and the page say so, and the affected costs stay unknown. Fixed-price packages (single tariff or VT/MT) work with the free token.
+
+### Limitations
+
+- URO's tariff API documentation could not be loaded when this was built, so network tariffs come from the bundled dataset. It has to be updated in a new release when URO publishes new tariffs; until then, use the network override.
+- Selectra's catalogue decides which packages can be imported. Petrol Osnovni paket (single tariff) has been imported from the live service; other packages have not been checked. Packages Selectra prices as dynamic or demand-response cannot be imported automatically; enter them manually.
+- Contributions, excise duty and contracted power have no automatic source and must be entered.
+- Prosumer (net metering) settlement, reactive energy and one-off charges are not calculated.
 
 ## History limits
 
@@ -191,11 +230,13 @@ Install the new version from **Settings → Marketplace → Moj Elektro Plus** (
 ## Change the token or options
 
 - **Token:** **Settings → Devices & services → Moj Elektro Plus → ⋮ → Reconfigure**. When a token stops working, Home Assistant asks for a new one by itself.
-- **History, refresh interval and sidebar page:** the entry's **Configure** button.
+- **History, refresh interval and sidebar page:** the entry's **Configure** button → **General settings**.
+- **Billing, prices and contracted power:** the entry's **Configure** button → the billing entries. **Remove a price version** brings back the previous version.
 
 ## Storage, privacy and permissions
 
 - **The token** is stored in Home Assistant's configuration storage (`.storage/core.config_entries`), like other integrations' credentials. Home Assistant does not encrypt that file, so keep your backups safe. The token is only used by the server; it never reaches the browser, entity attributes, logs or diagnostics.
+- **The Selectra token** (optional) is stored the same way and redacted from diagnostics, together with the answers you gave Selectra (such as a postcode).
 - **Readings** live in `config/.storage/mojelektro_plus.<entry>` and in Home Assistant's statistics, so backups include them.
 - **Every signed-in user** can open the Moj Elektro page and see the data. **Refreshing and re-downloading** need an administrator. Nothing is public.
 

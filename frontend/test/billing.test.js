@@ -1,0 +1,366 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import "../src/panel.js";
+import { costPoints, renderBilling } from "../src/billing.js";
+import { translator } from "../src/i18n.js";
+
+const TOKEN = "never-visible-token";
+
+const METER = {
+  entry_id: "a",
+  title: "House",
+  meter_id: "9-12345",
+  export_status: "not_provided",
+  latest_reading: "2026-04-09T22:00:00+00:00",
+  latest_day: "2026-04-09",
+  last_success: "2026-04-10T06:00:00+00:00",
+  backfill: { state: "complete", done: 2, total: 2, error: null },
+  job: null,
+  qualities: {},
+  earliest_allowed: "2024-04-11",
+  billing_enabled: true,
+};
+
+function dayPoints(n = 9) {
+  return Array.from({ length: n }, (_, i) => {
+    const day = `2026-04-${String(i + 1).padStart(2, "0")}`;
+    return { start: day, end: day, import: 10 + i, present: 96, expected: 96, coverage: 100, complete: true, flagged: 0 };
+  });
+}
+
+function data(msg) {
+  const single = msg.start === msg.end;
+  return {
+    entry_id: "a",
+    start: msg.start,
+    end: msg.end,
+    resolution: single ? "interval" : "day",
+    export_status: "not_provided",
+    summary: {
+      import: { total: 90, present: 864, expected: 864, coverage: 100, complete: true, flagged: 0 },
+      export: null,
+      days: 9,
+      daily_average: 10,
+      peak: null,
+    },
+    points: single ? [{ start: "2026-04-08T22:00:00Z", end: "2026-04-08T22:15:00Z", import: 0.2, import_q: [] }] : dayPoints(),
+  };
+}
+
+const LINE = (category, key, amount, extra = {}) => ({ category, key, quantity: 1, unit: "kWh", rate: 0.1, amount, note: null, ...extra });
+
+function bill(month, total, extra = {}) {
+  return {
+    month,
+    first: `${month}-01`,
+    last: `${month}-09`,
+    kwh: 90,
+    days_with_data: 9,
+    complete_days: 9,
+    days_in_month: 30,
+    coverage: 100,
+    fixed_fraction: 0.3,
+    fixed_prorated: true,
+    vat_rate: 0.22,
+    subtotal: total / 1.22,
+    vat: total - total / 1.22,
+    total,
+    categories: {
+      supplier_energy: 10.62,
+      network_energy: 1.6,
+      network_power: 4.83,
+      excess_power: 0,
+      contributions: 0.08,
+      excise: 0.14,
+      supplier_fee: 0.59,
+      vat: 3.92,
+    },
+    lines: [LINE("network_power", "2", 1.5, { unit: "kW", quantity: 5 })],
+    missing: [],
+    excess: {},
+    excess_status: "not_charged",
+    ...extra,
+  };
+}
+
+function periodFor(msg, kind = "month_to_date") {
+  const b = bill("2026-04", 21.78);
+  return {
+    ...b,
+    kind,
+    first: msg.start,
+    last: msg.end,
+    data_last: msg.end,
+    days: 9,
+    complete_days: 8,
+    coverage: 94.4,
+    effective_price: 0.242,
+    months: [b],
+  };
+}
+
+function billingResult(msg, overrides = {}) {
+  const days = dayPoints().map((p, i) => ({
+    date: p.start,
+    kwh: p.import,
+    supplier: 1.2,
+    network_energy: 0.2,
+    contributions: 0.01,
+    excise: 0.02,
+    variable_excl_vat: 1.43,
+    variable_incl_vat: i === 2 ? null : 1.74 + i / 100,
+    vat_rate: 0.22,
+    blocks: {},
+    missing: i === 2 ? ["supplier_tariff"] : [],
+    estimated: false,
+    complete: i !== 4,
+    coverage: i === 4 ? 50 : 100,
+  }));
+  return {
+    enabled: true,
+    entry_id: msg.entry_id,
+    currency: "EUR",
+    snapshot: {
+      status: "ok",
+      problems: [],
+      month: bill("2026-04", 21.78),
+      previous_month: bill("2026-03", 60.1),
+      forecast: {
+        month: "2026-04",
+        method: "current_month",
+        method_used: "current_month",
+        projected_kwh: 300,
+        bill: bill("2026-04", 66.5, { fixed_prorated: false }),
+      },
+      average_daily_cost: 1.78,
+      average_effective_price: 0.242,
+      change_vs_previous: 10.6,
+      coverage: 100,
+    },
+    months: [bill("2026-03", 60.1, { fixed_prorated: false }), bill("2026-04", 21.78)],
+    current_prices: { block: 2, season: "low", day_type: "working", total_variable_incl_vat: 0.17932 },
+    tariff: {
+      source: "manual",
+      supplier: "Petrol",
+      package: "Osnovni paket",
+      kind: "et",
+      user_group: 0,
+      network_reference: "uro-2026-03",
+      last_updated: null,
+      stale: false,
+      overrides_active: false,
+    },
+    days,
+    period: periodFor(msg),
+    cost_statistic_id: "mojelektro_plus:9_12345_energy_cost",
+    ...overrides,
+  };
+}
+
+function makeHass({ meter = METER, billing = billingResult, lang = "en" } = {}) {
+  const calls = [];
+  return {
+    calls,
+    hass: {
+      language: lang,
+      locale: { language: lang },
+      connected: true,
+      user: { is_admin: true },
+      callWS: vi.fn(async (msg) => {
+        calls.push(msg);
+        const kind = msg.type.split("/")[1];
+        if (kind === "meters") return { meters: [meter] };
+        if (kind === "data") return data(msg);
+        if (kind === "billing") return billing(msg);
+        throw new Error(`unexpected ${msg.type}`);
+      }),
+      connection: { subscribeMessage: vi.fn(async () => () => {}) },
+    },
+  };
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+async function mount(opts) {
+  const ctx = makeHass(opts);
+  const el = document.createElement("mojelektro-plus-panel");
+  document.body.appendChild(el);
+  el.narrow = false;
+  el.hass = ctx.hass;
+  for (let i = 0; i < 6; i++) await flush();
+  return { el, root: el.shadowRoot, ...ctx };
+}
+
+afterEach(() => {
+  document.body.innerHTML = "";
+});
+
+describe("billing section", () => {
+  it("is absent when billing is off", async () => {
+    const { root, calls } = await mount({ meter: { ...METER, billing_enabled: false } });
+    expect(calls.some((c) => c.type.endsWith("/billing"))).toBe(false);
+    expect(root.querySelector(".billing")).toBeNull();
+    expect(root.textContent).toContain("Enable electricity billing");
+  });
+
+  it("shows month to date and the projected bill for the current month", async () => {
+    const { root, calls } = await mount();
+    const call = calls.find((c) => c.type.endsWith("/billing"));
+    expect(call).toMatchObject({ entry_id: "a", start: "2026-04-09", end: "2026-04-09" });
+    const section = root.querySelector(".billing");
+    expect(section.querySelector(".bill-title").textContent).toContain("April 2026 so far");
+    expect(section.textContent).toContain("Projected bill for April 2026");
+    expect(section.textContent).toContain("66.50 €");
+    expect(section.textContent).toContain("21.78 €");
+    expect(section.textContent).toContain("+10.6 % vs previous month");
+    // The statement has a column for each: to date and projected.
+    const head = [...section.querySelectorAll(".statement thead th")].map((th) => th.textContent);
+    expect(head.slice(1)).toEqual(["to date", "Projected"]);
+    expect(section.textContent).toContain("Network power");
+    expect(section.textContent).toContain("shown for information only, not charged");
+    expect(section.textContent).toContain("Block 2: 5 kW");
+    expect(section.textContent).toContain("VAT 22 %");
+    expect(root.textContent).toContain("your invoice is authoritative");
+    expect(root.innerHTML).not.toContain(TOKEN);
+  });
+
+  it("shows the bill of a past month, not the current projection", async () => {
+    const billing = (msg) => billingResult(msg, { period: { ...periodFor(msg, "month"), first: "2026-03-01", last: "2026-03-31", total: 60.1 } });
+    const { root } = await mount({ billing });
+    const section = root.querySelector(".billing");
+    expect(section.querySelector(".bill-title").textContent).toBe("Bill for March 2026");
+    expect(section.textContent).toContain("60.10 €");
+    expect(section.textContent).not.toContain("Projected");
+    expect(section.querySelectorAll(".statement thead").length).toBe(0);
+  });
+
+  it("shows the cost of any other range with prorated fixed charges", async () => {
+    const billing = (msg) => billingResult(msg, { period: { ...periodFor(msg, "range"), first: "2026-04-03", last: "2026-04-09" } });
+    const { root } = await mount({ billing });
+    const section = root.querySelector(".billing");
+    expect(section.querySelector(".bill-title").textContent).toMatch(/^Cost for 3.+9 Apr 2026$/);
+    expect(section.textContent).toContain("Cost for this period");
+    expect(section.textContent).toContain("counted for the days of this period only");
+    expect(section.textContent).not.toContain("Projected");
+  });
+
+  it("switches tabs: daily costs, tariffs and history", async () => {
+    const { root, calls } = await mount();
+    root.querySelector('[data-preset="last7"]').click();
+    for (let i = 0; i < 4; i++) await flush();
+
+    root.querySelector('[data-tab="daily"]').click();
+    let panel = root.querySelector("#billing-panel");
+    expect(panel.querySelectorAll("tbody tr").length).toBe(9);
+    expect(panel.textContent).toContain("missing prices");
+    expect(panel.textContent).toContain("partial day (50 %)");
+    expect(root.querySelector('[data-tab="daily"]').getAttribute("aria-selected")).toBe("true");
+
+    root.querySelector('[data-tab="tariff"]').click();
+    panel = root.querySelector("#billing-panel");
+    expect(panel.textContent).toContain("Petrol · Osnovni paket");
+    expect(panel.textContent).toContain("User group 0");
+    expect(panel.textContent).toContain("2 · low season · working day");
+
+    root.querySelector('[data-tab="history"]').click();
+    panel = root.querySelector("#billing-panel");
+    const rows = [...panel.querySelectorAll("tbody tr")].map((r) => r.textContent);
+    expect(rows[0]).toContain("to date");
+    expect(rows[1]).toContain("60.10 €");
+
+    // A month in the history opens that month's bill.
+    panel.querySelector('[data-month="2026-03"]').click();
+    for (let i = 0; i < 4; i++) await flush();
+    const last = calls.filter((c) => c.type.endsWith("/billing")).at(-1);
+    expect(last).toMatchObject({ start: "2026-03-01", end: "2026-03-31" });
+    expect(root.querySelector('[data-tab="overview"]').getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("toggles the daily chart between kWh and euros", async () => {
+    const { root } = await mount();
+    // Single day: 15-minute chart, no euro toggle.
+    expect(root.querySelector('[data-action="measure"]')).toBeNull();
+    root.querySelector('[data-preset="last7"]').click();
+    for (let i = 0; i < 4; i++) await flush();
+    const eur = root.querySelector('[data-measure="eur"]');
+    expect(eur).not.toBeNull();
+    eur.click();
+    expect(root.querySelector('[data-measure="eur"]').getAttribute("aria-pressed")).toBe("true");
+    // The day without a price is drawn as missing, never as a zero bar.
+    expect(root.querySelectorAll("svg rect.missing").length).toBe(1);
+    root.querySelector("svg rect.hit[data-i='2']").dispatchEvent(new Event("pointermove", { bubbles: true }));
+    expect(root.querySelector("#tooltip").textContent).toContain("not priced");
+    root.querySelector("svg rect.hit[data-i='0']").dispatchEvent(new Event("pointermove", { bubbles: true }));
+    expect(root.querySelector("#tooltip").textContent).toContain("1.74 €");
+  });
+
+  it("explains missing tariffs instead of showing zero", async () => {
+    const billing = (msg) => {
+      const result = billingResult(msg);
+      result.snapshot.status = "missing_tariffs";
+      result.snapshot.problems = ["contracted_power"];
+      result.snapshot.month.total = null;
+      result.snapshot.forecast.bill.total = null;
+      result.period.total = null;
+      result.period.missing = ["contracted_power"];
+      return result;
+    };
+    const { root } = await mount({ billing });
+    const text = root.querySelector(".billing").textContent;
+    expect(text).toContain("Some prices are missing");
+    expect(text).toContain("Add your contracted power.");
+    const total = root.querySelector(".statement tr.total-row").textContent;
+    expect(total).toContain("—");
+    expect(total).not.toContain("0.00 €");
+    expect(root.querySelector(".bill-lead dd").textContent).toMatch(/^—/);
+  });
+
+  it("keeps the page working when billing fails", async () => {
+    const billing = () => {
+      throw new Error("billing unavailable");
+    };
+    const { root } = await mount({ billing });
+    expect(root.querySelector(".billing [role=alert]").textContent).toContain("billing unavailable");
+    expect(root.querySelector("svg")).not.toBeNull();
+  });
+
+  it("renders in Slovenian", async () => {
+    const { root } = await mount({ lang: "sl" });
+    expect(root.querySelector(".billing").textContent).toContain("Napoved računa");
+    expect(root.querySelector(".bill-title").textContent).toContain("do zdaj");
+    expect(root.querySelector(".billing").textContent).toContain("66,50 €");
+  });
+});
+
+describe("billing helpers", () => {
+  it("maps day and month points to costs", () => {
+    const billing = {
+      days: [{ date: "2026-04-01", variable_incl_vat: 1.5 }],
+      months: [{ month: "2026-04", total: 40 }],
+    };
+    const days = costPoints([{ start: "2026-04-01", import: 9 }, { start: "2026-04-02", import: 8 }], "day", billing);
+    expect(days.map((p) => p.import)).toEqual([1.5, null]);
+    const months = costPoints([{ start: "2026-04-01", import: 300 }], "month", billing);
+    expect(months[0].import).toBe(40);
+  });
+
+  it("shows a loading state before billing arrives", () => {
+    const html = renderBilling({ t: translator("en"), lang: "en", billing: null, error: null, tab: "overview" });
+    expect(html).toContain("Loading");
+  });
+});
+
+describe("dynamic packages without a paid Selectra plan", () => {
+  it("explains that market prices need a paid plan", async () => {
+    const billing = (msg) => {
+      const result = billingResult(msg);
+      result.snapshot.status = "missing_tariffs";
+      result.snapshot.problems = ["dynamic_prices"];
+      result.tariff.spot_error = "not_in_plan";
+      result.period.missing = ["dynamic_prices"];
+      return result;
+    };
+    const { root } = await mount({ billing });
+    expect(root.querySelector(".billing").textContent).toContain("need a paid Selectra plan");
+  });
+});

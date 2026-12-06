@@ -20,6 +20,8 @@ This guide applies to the `moj-elektro-plus-ha` repository. Follow the user's ta
 | `views.py`, `websocket.py` | Server-side aggregation, CSV, authenticated WebSocket commands |
 | `panel.py` | Shared sidebar panel registration |
 | `sensor.py`, `button.py`, `config_flow.py`, `diagnostics.py` | Entities, flows, redacted diagnostics |
+| `billing/` | Optional billing: `calendar.py` (URO blocks, holidays), `engine.py` (bills), `forecasting.py`, `providers/` (manual, URO dataset, Selectra), `manager.py` (caches, cost statistic, Selectra refresh) |
+| `billing_flow.py`, `billing_sensor.py` | Billing options steps and sensors |
 | `frontend/` (repo root) | **Source** of the sidebar page, its tests and `build.mjs` |
 | `tests/` | pytest suite with a fake API (`tests/fake_api.py`); never calls the real API |
 | `script/docker-test` | Runs Python tests/lint in a `python:3.14` container |
@@ -35,7 +37,12 @@ This guide applies to the `moj-elektro-plus-ha` repository. Follow the user's ta
 - **API limits** (confirmed against the live service): a ReadingType `option` is required, at most 35 days per request, at most two years back, `endTime` is exclusive, timestamps mark interval ends.
 - **Energy sensors have no state class**; the Energy dashboard uses external statistics placed at measurement time. Statistic IDs (`mojelektro_plus:<meter>_energy_consumption` / `_energy_return`) must never change between releases.
 - **Storage format changes** need a `STORAGE_VERSION`/`STORAGE_MINOR_VERSION` bump and a migration in `storage.py`. Existing history must survive upgrades.
-- **No costs** are calculated. HA also refuses prices on external statistics.
+- **Billing is optional and off by default** (`entry.options["billing"]["enabled"]`). It lives in `billing/` (pure, Decimal-based engine, calendar, forecasting, providers) plus `billing_flow.py`, `billing_sensor.py` and the `mojelektro_plus/billing` WebSocket command. A billing failure must never break consumption refreshes.
+- **Prices are stored excluding VAT**, VAT is added once on the bill; invoice lines round half-up to the cent and VAT is computed on their sum (the Petrol November 2026 fixture must reconcile to €175.42).
+- **Never guess a price.** Missing prices make the affected totals `None` with a `missing` code and status `missing_tariffs`, never zero. Do not add tariffs without an official source; the bundled `billing/data/network_tariffs.json` is versioned with its URO source per period.
+- **Excess power is informative only** (URO rule) unless the user ticks that it is charged; then it is reported as not calculable, not estimated.
+- **The cost statistic** `mojelektro_plus:<meter>_energy_cost` (EUR, has_sum) holds only energy-dependent costs incl. VAT at measurement time. Fixed charges and forecasts never go into it. Its ID must not change; a tariff signature change rewrites it.
+- **The Selectra token** lives in `entry.data["selectra_token"]`; it and Selectra `inputs` are redacted from diagnostics. Never call Selectra from tests (mock it with `aioclient_mock`). The free plan has 60 calls a month and no raw spot prices: supplier prices are checked weekly, spot prices (dynamic packages, paid plans only) daily.
 - The sidebar page talks only to `mojelektro_plus/*` WebSocket commands. Reads need a signed-in user; refresh and backfill need an administrator.
 - Keep translations complete in `strings.json`, `translations/en.json`, `translations/sl.json` and `frontend/src/i18n.js` (a test checks the frontend keys match).
 
@@ -105,7 +112,7 @@ Releases are what the Marketplace and HACS show as versions. Without a GitHub re
 
 The local dev instance runs the working tree, not the release; it already reflects the release once the release commit is checked out.
 
-Releases so far: `v0.1.0` (first version), `v0.2.0` (clearer sidebar page), `v0.2.1` (fixes: month presets end on the latest data, custom-range checks, history sensor state).
+Releases so far: `v0.1.0` (first version), `v0.2.0` (clearer sidebar page), `v0.2.1` (fixes: month presets end on the latest data, custom-range checks, history sensor state), `v0.3.0` (optional electricity costs and bill forecasting).
 
 ## GitHub repository
 

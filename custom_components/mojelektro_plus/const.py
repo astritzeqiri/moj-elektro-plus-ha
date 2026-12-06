@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "mojelektro_plus"
-VERSION: Final = "0.2.1"
+VERSION: Final = "0.3.0"
 NAME: Final = "Moj Elektro Plus"
 
 API_BASE_URL: Final = "https://api.informatika.si/mojelektro/v1"
@@ -17,6 +17,9 @@ CONF_NAME: Final = "name"
 CONF_HISTORY_MONTHS: Final = "history_months"
 CONF_REFRESH_HOURS: Final = "refresh_hours"
 CONF_SIDEBAR: Final = "sidebar"
+# Billing settings live in options["billing"]; the Selectra token in data.
+CONF_BILLING: Final = "billing"
+CONF_SELECTRA_TOKEN: Final = "selectra_token"
 
 DEFAULT_HISTORY_MONTHS: Final = 12
 MIN_HISTORY_MONTHS: Final = 0
@@ -80,7 +83,8 @@ STATIC_URL: Final = f"/{DOMAIN}_static"
 PANEL_FILE: Final = "mojelektro-panel.js"
 
 STORAGE_VERSION: Final = 1
-STORAGE_MINOR_VERSION: Final = 1
+# 1.2 adds the "billing" metadata (Selectra cache, cost statistics).
+STORAGE_MINOR_VERSION: Final = 2
 STORAGE_SAVE_DELAY: Final = 15
 
 SIGNAL_UPDATED: Final = f"{DOMAIN}_updated"

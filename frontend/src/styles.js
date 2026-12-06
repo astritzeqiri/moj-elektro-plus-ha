@@ -55,7 +55,7 @@ button:disabled { opacity: 0.45; cursor: default; }
   border-color: var(--me-line); font-weight: 400;
 }
 .chip:not(:disabled):hover { background: var(--me-hover); }
-.chip[aria-pressed="true"] {
+.chip[aria-pressed="true"], .chip[aria-selected="true"] {
   background: var(--me-press); color: var(--primary-color);
   border-color: transparent; font-weight: 500;
 }
@@ -152,6 +152,55 @@ table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-nu
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--me-line); }
 thead th { position: sticky; top: 0; background: var(--card-background-color, #fff); }
 
+/* Billing */
+.billing { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.billing th[scope="row"] { white-space: nowrap; }
+.billing .chart-head { margin-bottom: 0; }
+/* The bill for the selected period: what it costs, then how it adds up. */
+.bill { display: grid; gap: 16px; }
+.bill-title { font-size: 20px; font-weight: 400; line-height: 1.25; margin: 4px 0 0; text-wrap: balance; }
+.bill-lead { margin: 0; display: flex; flex-wrap: wrap; gap: 16px 56px; }
+.bill-lead div { display: grid; gap: 4px; align-content: start; }
+.bill-lead dt { font-size: 13px; color: var(--me-quiet); }
+.bill-lead dd { margin: 0; font-size: 40px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.bill-lead .sub { font-size: 13px; margin-top: 4px; }
+.bill-lead .pill { vertical-align: 1px; margin-right: 4px; }
+.bill-body {
+  display: grid; grid-template-columns: minmax(0, 3fr) minmax(220px, 2fr); gap: 20px 48px; align-items: start;
+  padding-top: 16px; border-top: 1px solid var(--me-line);
+}
+.bill .table-wrap { max-height: none; overflow-x: auto; }
+.statement { font-size: 14px; }
+.statement td { white-space: nowrap; }
+.billing .statement th[scope="row"] { white-space: normal; }
+.statement th, .statement td { padding: 7px 0; }
+.statement td { padding-left: 16px; }
+.statement thead th { font-size: 12px; font-weight: 400; color: var(--me-quiet); position: static; }
+.statement tr.info th, .statement tr.info td { color: var(--me-quiet); }
+.statement tr.sum th, .statement tr.sum td { border-top: 1px solid var(--primary-text-color); }
+.statement tr.total-row th, .statement tr.total-row td { font-size: 16px; padding-top: 10px; }
+.bill-facts { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 24px; }
+.bill-facts div { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.bill-facts dt { font-size: 13px; color: var(--me-quiet); }
+.bill-facts dd { margin: 0; font-size: 20px; font-variant-numeric: tabular-nums; }
+.bill-facts small { font-size: 0.6em; color: var(--me-quiet); }
+.bill > .small + .small { margin-top: -10px; }
+button.link {
+  min-height: 0; padding: 0; border: 0; border-radius: 4px; background: none;
+  color: var(--primary-color); font-weight: 400; font-size: inherit; text-align: left;
+}
+button.link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.history tr[aria-current] th, .history tr[aria-current] td { background: var(--me-hover); }
+.history tr[aria-current] button.link { font-weight: 500; }
+.billing table th[scope="row"] { font-weight: 400; }
+.billing td, .billing thead th:not(:first-child) { text-align: right; }
+.billing td.quiet { text-align: left; }
+.billing tr.sum th, .billing tr.sum td { font-weight: 500; }
+.billing tr.total-row th, .billing tr.total-row td { border-bottom: 0; font-size: 15px; }
+.billing .table-wrap { margin-top: 0; }
+.facts.tariff { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 24px; }
+.small { font-size: 12px; margin: 0; }
+
 /* Delayed-data notice and data status: always visible, never loud. */
 .status {
   display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px;
@@ -184,6 +233,13 @@ thead th { position: sticky; top: 0; background: var(--card-background-color, #f
   .summary { grid-template-columns: 1fr; gap: 16px; padding: 16px; }
   .figures { padding-left: 0; border-left: 0; padding-top: 16px; border-top: 1px solid var(--me-line); grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .total-value { font-size: 34px; }
+  .bill-body { grid-template-columns: minmax(0, 1fr); }
+  .bill-lead { gap: 16px 32px; }
+  .bill-lead dd { font-size: 32px; }
+  .bill-title { font-size: 18px; }
+  .billing .seg { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 2px 14px; }
+  .billing .seg .chip { flex: none; }
+  .billing .costs .detail { display: none; }
   .period h2 { font-size: 20px; }
   .card { padding: 14px; }
   .meter-pick, .meter-pick select { width: 100%; }

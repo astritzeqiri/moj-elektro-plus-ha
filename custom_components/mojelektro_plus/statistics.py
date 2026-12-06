@@ -115,6 +115,58 @@ async def async_import(
     return written
 
 
+def cost_statistic_id(meter_id: str) -> str:
+    """Return the external statistic id of the meter's variable energy cost."""
+    slug = meter_id.replace("-", "_").lower()
+    return f"{DOMAIN}:{slug}_energy_cost"
+
+
+async def async_import_cost(
+    hass: HomeAssistant,
+    meter_id: str,
+    title: str,
+    rows: list[tuple[int, float, float]],
+) -> int:
+    """Import (hour, cost, cumulative cost) rows of the cost statistic, in EUR."""
+    if not recorder_available(hass) or not rows:
+        return 0
+    from homeassistant.components.recorder.models import (
+        StatisticData,
+        StatisticMeanType,
+        StatisticMetaData,
+    )
+    from homeassistant.components.recorder.statistics import (
+        async_add_external_statistics,
+    )
+
+    metadata = StatisticMetaData(
+        mean_type=StatisticMeanType.NONE,
+        has_sum=True,
+        name=f"{title} energy cost",
+        source=DOMAIN,
+        statistic_id=cost_statistic_id(meter_id),
+        unit_class=None,
+        unit_of_measurement="EUR",
+    )
+    for index in range(0, len(rows), IMPORT_CHUNK):
+        batch = [
+            StatisticData(start=from_epoch(hour), state=cost, sum=running)
+            for hour, cost, running in rows[index : index + IMPORT_CHUNK]
+        ]
+        async_add_external_statistics(hass, metadata, batch)
+    _LOGGER.debug("Imported %s cost statistic rows", len(rows))
+    return len(rows)
+
+
+async def async_clear_cost(hass: HomeAssistant, meter_id: str) -> None:
+    """Remove the cost statistic (it is rewritten when tariffs change)."""
+    if not recorder_available(hass):
+        return
+    from homeassistant.components.recorder import get_instance
+
+    get_instance(hass).async_clear_statistics([cost_statistic_id(meter_id)])
+
+
 async def async_clear(hass: HomeAssistant, meter_id: str) -> None:
     """Remove this meter's statistics (used when the entry is removed)."""
     if not recorder_available(hass):
@@ -123,6 +175,7 @@ async def async_clear(hass: HomeAssistant, meter_id: str) -> None:
 
     get_instance(hass).async_clear_statistics(
         [statistic_id(meter_id, r) for r in (REGISTER_IMPORT, REGISTER_EXPORT)]
+        + [cost_statistic_id(meter_id)]
     )
 
 

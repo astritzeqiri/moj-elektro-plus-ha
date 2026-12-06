@@ -30,6 +30,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_time_interval
 
+from .billing_sensor import billing_entities
 from .const import (
     BACKFILL_COMPLETE,
     BACKFILL_ERROR,
@@ -179,6 +180,7 @@ async def async_setup_entry(
         CoverageSensor(coordinator),
         BackfillSensor(coordinator),
     ]
+    entities += billing_entities(coordinator)
     async_add_entities(entities)
 
     added = False

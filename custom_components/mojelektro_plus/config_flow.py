@@ -43,8 +43,10 @@ from .api import (
     ServiceError,
     normalize_meter_id,
 )
+from .billing_flow import BillingOptionsMixin
 from .const import (
     CODE_IMPORT,
+    CONF_BILLING,
     CONF_HISTORY_MONTHS,
     CONF_METER_ID,
     CONF_NAME,
@@ -257,12 +259,23 @@ class MojElektroConfigFlow(ConfigFlow, domain=DOMAIN):
         return MojElektroOptionsFlow()
 
 
-class MojElektroOptionsFlow(OptionsFlowWithReload):
-    """History depth, refresh interval and sidebar."""
+class MojElektroOptionsFlow(BillingOptionsMixin, OptionsFlowWithReload):
+    """General settings plus optional electricity billing."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        menu = ["general", "billing"]
+        if (self.config_entry.options.get(CONF_BILLING) or {}).get("enabled"):
+            menu += ["supplier", "selectra", "contributions", "power", "network", "remove_version"]
+        return self.async_show_menu(step_id="init", menu_options=menu)
+
+    async def async_step_general(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         if user_input is not None:
-            return self.async_create_entry(data=_clean_options(user_input))
+            # Keep the billing settings: they are edited in their own steps.
+            return self.async_create_entry(
+                data={**self.config_entry.options, **_clean_options(user_input)}
+            )
         return self.async_show_form(
-            step_id="init", data_schema=_options_schema(self.config_entry.options)
+            step_id="general", data_schema=_options_schema(self.config_entry.options)
         )

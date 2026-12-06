@@ -24,10 +24,29 @@ class _MigratingStore(Store[dict[str, Any]]):
         old_minor_version: int,
         old_data: dict[str, Any],
     ) -> dict[str, Any]:
-        # Version 1.1 is the first format; future migrations go here.
         if old_major_version > STORAGE_VERSION:
             raise NotImplementedError
+        if old_major_version == 1 and old_minor_version < 2:
+            # 1.2: billing metadata. Interval data is unchanged.
+            meta = old_data.setdefault("meta", {})
+            meta.setdefault("billing", default_billing_meta())
         return old_data
+
+
+def default_billing_meta() -> dict[str, Any]:
+    """Billing caches: Selectra prices and cost-statistics bookkeeping."""
+    return {
+        "selectra": {
+            "versions": [],
+            "last_success": None,
+            "last_attempt": None,
+            "last_error": None,
+            "next_update": None,
+            "quota_remaining": None,
+        },
+        "spot": {"prices": {}, "last_success": None, "last_attempt": None, "last_error": None},
+        "stats": {"anchor_hour": None, "anchor_sum": 0.0, "dirty_from": None, "signature": None},
+    }
 
 
 def default_meta() -> dict[str, Any]:
@@ -53,6 +72,7 @@ def default_meta() -> dict[str, Any]:
             register: {"anchor_hour": None, "anchor_sum": 0.0, "dirty_from": None}
             for register in REGISTERS
         },
+        "billing": default_billing_meta(),
     }
 
 
@@ -84,7 +104,7 @@ class MeterStore:
         meta = default_meta()
         stored = raw.get("meta") or {}
         for key, value in stored.items():
-            if key in ("backfill", "stats") and isinstance(value, dict):
+            if key in ("backfill", "stats", "billing") and isinstance(value, dict):
                 for sub, subvalue in value.items():
                     if isinstance(meta[key].get(sub), dict) and isinstance(subvalue, dict):
                         meta[key][sub].update(subvalue)

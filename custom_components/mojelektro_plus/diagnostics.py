@@ -7,10 +7,20 @@ from typing import Any
 from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_METER_ID, CONF_TOKEN, REGISTERS
+from .const import CONF_METER_ID, CONF_SELECTRA_TOKEN, CONF_TOKEN, REGISTERS
 from .coordinator import MojElektroConfigEntry
 
-TO_REDACT = {CONF_TOKEN, CONF_METER_ID, "meter_id", "gsrn", "measurement_gsrn", "title"}
+# Selectra ``inputs`` can hold the household's postcode and consumption.
+TO_REDACT = {
+    CONF_TOKEN,
+    CONF_SELECTRA_TOKEN,
+    CONF_METER_ID,
+    "meter_id",
+    "gsrn",
+    "measurement_gsrn",
+    "title",
+    "inputs",
+}
 
 
 async def async_get_config_entry_diagnostics(
@@ -43,6 +53,7 @@ async def async_get_config_entry_diagnostics(
             "backfill": store.meta.get("backfill"),
             "registers": registers,
             "api_requests_this_session": coordinator.client.request_count,
+            "billing": coordinator.billing.status(),
         },
         TO_REDACT,
     )

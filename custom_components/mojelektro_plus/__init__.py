@@ -76,6 +76,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: MojElektroConfigEntry) -
         # Stored data is shown immediately; the network refresh runs in the
         # background so startup is never blocked by the API.
         coordinator.data = build_snapshot(store, local_today())
+        # Costs come from stored data too, even if the API is unreachable.
+        coordinator.schedule_billing_update()
         entry.async_create_background_task(
             hass, coordinator.async_refresh(), f"{DOMAIN} first refresh"
         )

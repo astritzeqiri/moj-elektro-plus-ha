@@ -21,13 +21,24 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from . import views
+from .billing.engine import day_cost
+from .billing.summary import period_bill
 from .const import DOMAIN, EXPORT_AVAILABLE, SIGNAL_UPDATED
 from .coordinator import MojElektroCoordinator
+from .statistics import cost_statistic_id
 
 
 @callback
 def async_register(hass: HomeAssistant) -> None:
-    for command in (ws_meters, ws_data, ws_csv, ws_refresh, ws_backfill, ws_subscribe):
+    for command in (
+        ws_meters,
+        ws_data,
+        ws_csv,
+        ws_billing,
+        ws_refresh,
+        ws_backfill,
+        ws_subscribe,
+    ):
         websocket_api.async_register_command(hass, command)
 
 
@@ -141,6 +152,76 @@ def _copy(register):
         for day, chunk in register.chunks.items()
     }
     return clone
+
+
+@websocket_api.websocket_command(
+    {
+        "type": f"{DOMAIN}/billing",
+        vol.Required("entry_id"): str,
+        vol.Optional("start"): str,
+        vol.Optional("end"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_billing(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Costs computed on the backend: overview, bill, forecast, daily costs.
+
+    ``start``/``end`` (inclusive) select the daily cost table; by default the
+    current month.
+    """
+    coordinator = _coordinator(hass, connection, msg)
+    if coordinator is None:
+        return
+    billing = coordinator.billing
+    if not billing.enabled:
+        connection.send_result(msg["id"], {"enabled": False})
+        return
+    first = last = None
+    if msg.get("start") or msg.get("end"):
+        rng = _range(connection, {**msg, "start": msg.get("start"), "end": msg.get("end")})
+        if rng is None:
+            return
+        first, last = rng
+    snapshot = billing.snapshot
+    usage = dict(billing.usage)
+    tariffs = billing.tariffs
+    today = coordinator.today()
+
+    excess_charged = bool(billing.config.get("excess_power_charged"))
+
+    def compute() -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+        start = first or today.replace(day=1)
+        end = last or today
+        days = [
+            {
+                **day_cost(usage[d], tariffs).as_json(),
+                "complete": usage[d].complete,
+                "coverage": usage[d].coverage,
+            }
+            for d in sorted(usage)
+            if start <= d <= end and usage[d].present
+        ]
+        return days, period_bill(usage, start, end, today, tariffs, excess_charged)
+
+    days, period = await hass.async_add_executor_job(compute)
+    connection.send_result(
+        msg["id"],
+        {
+            "enabled": True,
+            "entry_id": coordinator.config_entry.entry_id,
+            "currency": "EUR",
+            "timezone": "Europe/Ljubljana",
+            "snapshot": snapshot.as_json() if snapshot else None,
+            "months": [m.as_json() for m in snapshot.months] if snapshot else [],
+            "current_prices": billing.current_prices(),
+            "tariff": billing.tariff_info(),
+            "days": days,
+            "period": period,
+            "cost_statistic_id": cost_statistic_id(coordinator.meter_id),
+        },
+    )
 
 
 @websocket_api.websocket_command({"type": f"{DOMAIN}/csv", **DATA_SCHEMA})

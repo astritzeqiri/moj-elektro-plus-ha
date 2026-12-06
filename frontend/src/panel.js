@@ -2,6 +2,7 @@
 // WebSocket API (mojelektro_plus/* commands); never to Moj Elektro directly
 // and never sees the Moj Elektro API token.
 
+import { costPoints, renderBilling } from "./billing.js";
 import { renderChart } from "./chart.js";
 import {
   PRESETS,
@@ -77,6 +78,10 @@ export class MojElektroPanel extends HTMLElement {
       active: null,
       notice: null,
       draft: null, // custom dates as typed, kept when they are rejected
+      billing: null, // mojelektro_plus/billing result for the selected period
+      billingError: null,
+      billingTab: "overview",
+      measure: "kwh", // kwh | eur (day and month charts, when billing is on)
     };
     this._seq = 0;
     this._startRetries = 0;
@@ -255,6 +260,26 @@ export class MojElektroPanel extends HTMLElement {
     this._loadData();
   }
 
+  /** Select one calendar month (from the costs history), ending at the latest data. */
+  _showMonth(month) {
+    const s = this._state;
+    const [y, m] = month.split("-").map(Number);
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const { last } = this._stepBounds();
+    let end = `${month}-${String(lastDay).padStart(2, "0")}`;
+    if (last && end > last) end = last;
+    s.preset = "custom";
+    s.start = `${month}-01`;
+    s.end = end;
+    s.unit = { unit: "month", n: 1 };
+    s.billingTab = "overview";
+    s.customOpen = false;
+    s.active = null;
+    s.notice = null;
+    s.draft = null;
+    this._loadData();
+  }
+
   /** Limits for stepping: never before the API's history, never past data. */
   _stepBounds() {
     const s = this._state;
@@ -305,6 +330,7 @@ export class MojElektroPanel extends HTMLElement {
       if (seq !== this._seq) return; // a newer request superseded this one
       s.data = data;
       s.dataLoading = false;
+      this._loadBilling(seq);
       if (s.active != null && s.active >= data.points.length) s.active = null;
     } catch (err) {
       if (seq !== this._seq) return;
@@ -315,6 +341,30 @@ export class MojElektroPanel extends HTMLElement {
         s.data = null;
         s.active = null;
       }
+    }
+    this._render();
+  }
+
+  get _billingOn() {
+    return !!this._meter?.billing_enabled;
+  }
+
+  async _loadBilling(seq) {
+    const s = this._state;
+    if (!this._billingOn) {
+      s.billing = null;
+      s.billingError = null;
+      s.measure = "kwh";
+      return;
+    }
+    try {
+      const billing = await this._ws("billing", { entry_id: s.entryId, start: s.start, end: s.end });
+      if (seq !== this._seq) return;
+      s.billing = billing.enabled ? billing : null;
+      s.billingError = null;
+    } catch (err) {
+      if (seq !== this._seq) return;
+      s.billingError = this._errorText(err);
     }
     this._render();
   }
@@ -349,6 +399,15 @@ export class MojElektroPanel extends HTMLElement {
     else if (action === "mode") {
       s.mode = target.dataset.mode;
       this._render();
+    } else if (action === "measure") {
+      s.measure = target.dataset.measure;
+      this._render();
+    } else if (action === "billing-tab") {
+      s.billingTab = target.dataset.tab;
+      this._render();
+      this.shadowRoot.getElementById(`billing-tab-${s.billingTab}`)?.focus();
+    } else if (action === "billing-month") {
+      this._showMonth(target.dataset.month);
     } else if (action === "table") {
       s.showTable = !s.showTable;
       this._render();
@@ -362,6 +421,7 @@ export class MojElektroPanel extends HTMLElement {
       this._state.entryId = ev.target.value;
       storeMeter(ev.target.value);
       this._state.data = null;
+      this._state.billing = null;
       this._applyPreset(this._state.preset === "custom" ? "latest" : this._state.preset);
     }
   }
@@ -572,8 +632,9 @@ export class MojElektroPanel extends HTMLElement {
       ${s.notice ? `<div class="banner ${s.notice.kind === "error" ? "warn" : "info"}" id="range-notice" role="${s.notice.kind === "error" ? "alert" : "status"}">${e(s.notice.text)}</div>` : ""}
       ${this._periodHeader(meter, admin, multi)}
       ${this._dataSection(meter, admin)}
+      ${this._billingOn ? renderBilling({ t, lang: this._lang, billing: s.billing, error: s.billingError, tab: s.billingTab }) : ""}
       ${this._statusLine(meter, admin)}
-      <p class="foot">${e(t("timezoneNote"))} ${e(t("costNote"))}</p>`;
+      <p class="foot">${e(t("timezoneNote"))} ${e(t(this._billingOn ? "costNoteBilling" : "costNote"))}</p>`;
   }
 
   _periodLabel() {
@@ -718,6 +779,14 @@ export class MojElektroPanel extends HTMLElement {
                   </div>`
                 : ""
             }
+            ${
+              this._costChart
+                ? `<div role="group" class="seg" aria-label="${e(t("billing.unit"))}">
+                    <button class="chip" data-action="measure" data-measure="kwh" aria-pressed="${s.measure !== "eur"}">${e(t("kwh"))}</button>
+                    <button class="chip" data-action="measure" data-measure="eur" aria-pressed="${s.measure === "eur"}">€</button>
+                  </div>`
+                : ""
+            }
             <button class="chip" data-action="table" aria-expanded="${s.showTable}">${e(s.showTable ? t("hideTable") : t("showTable"))}</button>
           </div>
         </div>
@@ -727,7 +796,7 @@ export class MojElektroPanel extends HTMLElement {
           <div id="tooltip" class="tooltip" aria-live="polite">${hasAny ? this._tooltip() : ""}</div>
         </div>
         <div class="legend">
-          <span><i class="sw import"></i>${e(t("imported"))}</span>
+          <span><i class="sw import"></i>${e(this._showCost ? t("billing.costLegend") : t("imported"))}</span>
           ${showExport ? `<span><i class="sw export"></i>${e(t("exported"))}</span>` : ""}
           <span><i class="sw flagged"></i>${e(t("flaggedLegend"))}</span>
           <span><i class="sw missing"></i>${e(t("missing"))}</span>
@@ -736,13 +805,33 @@ export class MojElektroPanel extends HTMLElement {
       </section>`;
   }
 
+  /** Billing data matches the shown period and its resolution can show costs. */
+  get _costChart() {
+    const s = this._state;
+    return (
+      this._billingOn &&
+      !!s.billing &&
+      !!s.data &&
+      (s.data.resolution === "day" || s.data.resolution === "month")
+    );
+  }
+
+  get _showCost() {
+    return this._costChart && this._state.measure === "eur";
+  }
+
+  _chartPoints() {
+    const d = this._state.data;
+    return this._showCost ? costPoints(d.points, d.resolution, this._state.billing) : d.points;
+  }
+
   _chartSvg() {
     const d = this._state.data;
     const width = Math.max(260, this._width);
     const height = this._narrow ? 200 : 260;
-    const digits = d.resolution === "interval" ? 2 : 0;
+    const digits = d.resolution === "interval" || this._showCost ? 2 : 0;
     return renderChart({
-      points: d.points,
+      points: this._chartPoints(),
       resolution: d.resolution,
       mode: this._state.mode,
       width,
@@ -758,6 +847,13 @@ export class MojElektroPanel extends HTMLElement {
     const s = this._state;
     const p = s.data?.points?.[s.active];
     if (!p) return "";
+    if (this._showCost) {
+      const cost = this._chartPoints()[s.active]?.import;
+      const label = s.data.resolution === "month" ? formatMonth(this._lang, p.start) : formatDay(this._lang, p.start, { dateStyle: "full" });
+      return `<strong>${e(label)}</strong> · ${e(t(s.data.resolution === "month" ? "billing.monthCost" : "billing.dayCost"))}: ${
+        cost == null ? e(t("billing.notPriced")) : `${this._fmt(2, 2)(cost)} €`
+      }`;
+    }
     const fmt = this._fmt(3);
     const unitPower = s.data.resolution === "interval" && s.mode === "power";
     const val = (v) =>

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.0
+
+Electricity costs and bill forecasting (optional, off until you turn it on).
+
+- New **Electricity billing** options: network user group, supplier prices (single tariff, VT/MT or dynamic), contributions, excise duty and VAT, contracted power per time block, and an optional network tariff override. Prices are versions with a start date, so changing them never rewrites earlier days.
+- Network tariffs for user groups 0–4 from the URO tariffs (from October 2024), including the new time-block scheme from 1 January 2027 and the temporary block 1 reductions.
+- Optional automatic supplier prices from Selectra (free token for Home Assistant), checked about once a week and kept when the service is unreachable. Dynamic packages need Selectra's market prices, which require a paid Selectra plan.
+- Cost sensors in EUR: daily, weekly, monthly and yearly cost, total energy cost, projected monthly bill and consumption, average daily cost and effective price, current prices and time block, the month-to-date bill breakdown, and tariff and billing status diagnostics.
+- A new Energy dashboard statistic, *name* energy cost, with the energy-dependent cost at the hour it was used (fixed charges and forecasts excluded), backfilled from stored history.
+- The Moj Elektro page gets an Electricity costs section that follows the period you pick: a past month shows that month's bill, the current month shows month to date and the projected bill, and any other range shows its cost with fixed charges counted for its days. Each shows the full bill (every charge, subtotal, VAT, total), plus a € view of the charts, daily costs, tariffs and a monthly history where a month opens its bill.
+- Missing prices are reported, never counted as zero. Excess power is shown for information only, as URO's rules require.
+- A [step-by-step setup guide](docs/billing-setup.md) explains where each value is on your bill and how to answer Selectra's questions.
+- The options are now a menu; the existing settings are under **General settings**. Stored data is migrated automatically (storage version 1.2).
+
 ## 0.2.1
 
 Fixes found while testing 0.2.0.

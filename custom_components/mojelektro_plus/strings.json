@@ -58,6 +58,20 @@
     "step": {
       "init": {
         "title": "Moj Elektro Plus options",
+        "description": "Billing is optional. Prices are stored as versions with a start date, so past bills stay correct when prices change.",
+        "menu_options": {
+          "general": "General settings",
+          "billing": "Electricity billing",
+          "supplier": "Supplier prices (add version)",
+          "selectra": "Automatic supplier prices (Selectra)",
+          "contributions": "Contributions, excise duty and VAT (add version)",
+          "power": "Contracted power (add version)",
+          "network": "Network tariff override (add version)",
+          "remove_version": "Remove a price version"
+        }
+      },
+      "general": {
+        "title": "Moj Elektro Plus options",
         "data": {
           "history_months": "Historical import (complete calendar months)",
           "refresh_hours": "Refresh interval (hours)",
@@ -68,7 +82,139 @@
           "refresh_hours": "Minimum 1 hour. Readings are published with a delay (usually the next day), so frequent polling does not make them live.",
           "sidebar": "One shared page for all meters."
         }
+      },
+      "billing": {
+        "title": "Electricity billing",
+        "description": "Estimates your bill from the delayed 15-minute readings. Network tariffs come from the bundled Energy Agency (URO) dataset; supplier prices, contributions and contracted power must be entered under the other options (or supplier prices taken from Selectra).",
+        "data": {
+          "enabled": "Calculate electricity costs",
+          "supplier_source": "Supplier prices",
+          "user_group": "Network user group",
+          "forecast_method": "Forecast method",
+          "excess_power_charged": "My distributor charges excess power"
+        },
+        "data_description": {
+          "user_group": "Households on low voltage without a power measurement are group 0 (see your bill).",
+          "forecast_method": "How remaining days of the month are estimated from complete days.",
+          "excess_power_charged": "Under the URO rules excess power is shown for information only until you change your contracted power yourself. If it is charged, this integration cannot calculate it and leaves it out with a warning."
+        }
+      },
+      "supplier": {
+        "title": "Supplier prices",
+        "description": "Enter the prices from your offer or bill. Days from the start date on use them; earlier days keep their prices. Enter prices without VAT, or tick that they include VAT.",
+        "data": {
+          "valid_from": "Valid from",
+          "supplier": "Supplier",
+          "package": "Package",
+          "kind": "Tariff type",
+          "et": "Single tariff (ET)",
+          "vt": "Higher tariff (VT)",
+          "mt": "Lower tariff (MT)",
+          "margin": "Margin over market price",
+          "monthly_fee": "Monthly supplier fee",
+          "includes_vat": "Prices include VAT"
+        },
+        "data_description": {
+          "margin": "Dynamic packages only: added to the 15-minute day-ahead market price. Market prices come from Selectra and need a paid Selectra plan; the free Home Assistant token does not include them.",
+          "monthly_fee": "Leave empty if your package has none.",
+          "valid_from": "The first day these prices apply. With no prices yet, this starts at your first stored reading so past days are priced too. A day that already has prices replaces them."
+        }
+      },
+      "contributions": {
+        "title": "Contributions, excise duty and VAT",
+        "description": "Values from your bill, without VAT. They apply from the start date on.",
+        "data": {
+          "valid_from": "Valid from",
+          "market_operator": "Market operator contribution",
+          "energy_efficiency": "Energy efficiency contribution",
+          "excise": "Excise duty",
+          "ove_spte": "Renewables and CHP contribution (OVE-SPTE)",
+          "vat_percent": "VAT rate"
+        },
+        "data_description": {
+          "ove_spte": "Per kW of contribution billing power and month.",
+          "valid_from": "The first day these prices apply. With no prices yet, this starts at your first stored reading so past days are priced too. A day that already has prices replaces them."
+        }
+      },
+      "power": {
+        "title": "Contracted power",
+        "description": "Agreed billing power per time block, as on your bill (Moj Elektro reports a connection power of {connection_power} kW, which is not the billing power). Blocks with higher numbers must not have less power than lower ones.",
+        "data": {
+          "valid_from": "Valid from",
+          "block_1": "Block 1",
+          "block_2": "Block 2",
+          "block_3": "Block 3",
+          "block_4": "Block 4",
+          "block_5": "Block 5",
+          "contribution_kw": "Contribution billing power (OVE-SPTE)"
+        },
+        "data_description": {
+          "valid_from": "The first day these prices apply. With no prices yet, this starts at your first stored reading so past days are priced too. A day that already has prices replaces them."
+        }
+      },
+      "network": {
+        "title": "Network tariff override",
+        "description": "Only needed if your bill differs from the bundled URO tariffs. Rates without VAT, transmission and distribution combined. Applies from the start date on.",
+        "data": {
+          "valid_from": "Valid from",
+          "energy_1": "Network energy, block 1",
+          "energy_2": "Network energy, block 2",
+          "energy_3": "Network energy, block 3",
+          "energy_4": "Network energy, block 4",
+          "energy_5": "Network energy, block 5",
+          "power_1": "Network power, block 1",
+          "power_2": "Network power, block 2",
+          "power_3": "Network power, block 3",
+          "power_4": "Network power, block 4",
+          "power_5": "Network power, block 5"
+        },
+        "data_description": {
+          "valid_from": "The first day these prices apply. With no prices yet, this starts at your first stored reading so past days are priced too. A day that already has prices replaces them."
+        }
+      },
+      "remove_version": {
+        "title": "Remove a price version",
+        "description": "The previous version then applies again until the next one starts.",
+        "data": {
+          "version": "Version"
+        }
+      },
+      "selectra": {
+        "title": "Automatic supplier prices (Selectra)",
+        "description": "Selectra's electricity planning API can provide your package's prices. Get a free Home Assistant token at {register_url} (free plan: 60 requests a month). Fixed supplier prices are checked about once a week, plus a few requests once while you choose the package. Market prices for dynamic packages need a paid Selectra plan. Token stored: {token_stored}. Leave empty to keep the stored token. Next, answer Selectra's questions to choose your supplier and package.",
+        "data": {
+          "selectra_token": "Selectra API token"
+        }
+      },
+      "selectra_question": {
+        "title": "Choose your package",
+        "description": "{questions}\n\nAnswers go straight to Selectra; nothing is chosen for you.",
+        "data": {
+          "answer_1": "Your answer",
+          "answer_2": "Answer to question 2",
+          "answer_3": "Answer to question 3",
+          "answer_4": "Answer to question 4"
+        }
       }
+    },
+    "error": {
+      "price_required": "Enter a price.",
+      "power_required": "Enter a power above zero.",
+      "power_order": "A block may not have more power than a block with a higher number.",
+      "dynamic_needs_selectra": "Dynamic packages need 15-minute market prices from Selectra, which require a Selectra token on a paid plan (the free Home Assistant plan does not include them). Add a token first, or enter the package as single or two tariffs.",
+      "selectra_token_required": "Enter a Selectra token.",
+      "invalid_answer": "Invalid answer.",
+      "answer_required": "Choose an answer.",
+      "date_required": "Choose the day these prices start."
+    },
+    "abort": {
+      "no_versions": "There are no price versions to remove.",
+      "selectra_invalid_auth": "Selectra rejected the token.",
+      "selectra_not_in_plan": "Your Selectra plan does not include this. Market prices for dynamic packages need a paid Selectra plan.",
+      "selectra_rate_limited": "Selectra's request limit was reached. Try again later.",
+      "selectra_package_unavailable": "Selectra could not price this package.",
+      "selectra_unsupported_offer": "This offer type cannot be calculated yet (only single-tariff and VT/MT packages are supported). Enter its prices manually.",
+      "selectra_unavailable": "Selectra is not reachable right now."
     }
   },
   "entity": {
@@ -123,6 +269,97 @@
           "complete": "Complete",
           "error": "Error"
         }
+      },
+      "daily_cost": {
+        "name": "Daily cost"
+      },
+      "weekly_cost": {
+        "name": "Weekly cost"
+      },
+      "monthly_cost": {
+        "name": "Monthly cost"
+      },
+      "yearly_cost": {
+        "name": "Yearly cost"
+      },
+      "total_energy_cost": {
+        "name": "Total energy cost"
+      },
+      "projected_monthly_bill": {
+        "name": "Projected monthly bill"
+      },
+      "projected_monthly_consumption": {
+        "name": "Projected monthly consumption"
+      },
+      "average_daily_cost": {
+        "name": "Average daily cost"
+      },
+      "current_electricity_price": {
+        "name": "Current electricity price"
+      },
+      "current_network_energy_price": {
+        "name": "Current network energy price"
+      },
+      "current_total_variable_price": {
+        "name": "Current total variable price"
+      },
+      "current_tariff_block": {
+        "name": "Current tariff block",
+        "state": {
+          "1": "1",
+          "2": "2",
+          "3": "3",
+          "4": "4",
+          "5": "5"
+        }
+      },
+      "average_effective_price": {
+        "name": "Average effective price"
+      },
+      "supplier_energy_cost": {
+        "name": "Supplier energy cost"
+      },
+      "network_energy_cost": {
+        "name": "Network energy cost"
+      },
+      "network_power_cost": {
+        "name": "Network power cost"
+      },
+      "excess_power_cost": {
+        "name": "Excess power cost"
+      },
+      "contributions_cost": {
+        "name": "Contributions cost"
+      },
+      "supplier_fee": {
+        "name": "Supplier fee"
+      },
+      "vat_cost": {
+        "name": "VAT"
+      },
+      "tariff_source": {
+        "name": "Tariff source",
+        "state": {
+          "manual": "Manual",
+          "selectra": "Selectra"
+        }
+      },
+      "tariff_last_updated": {
+        "name": "Tariff last updated"
+      },
+      "billing_data_coverage": {
+        "name": "Billing data coverage"
+      },
+      "billing_status": {
+        "name": "Billing status",
+        "state": {
+          "ok": "OK",
+          "no_data": "No data",
+          "missing_tariffs": "Missing prices",
+          "stale_prices": "Prices out of date",
+          "error": "Error",
+          "disabled": "Disabled"
+        }
       }
     },
     "button": {
@@ -159,6 +396,38 @@
           "name": "End date",
           "description": "Last day (inclusive)."
         }
+      }
+    }
+  },
+  "selector": {
+    "supplier_source": {
+      "options": {
+        "manual": "Entered manually",
+        "selectra": "Automatic (Selectra)"
+      }
+    },
+    "user_group": {
+      "options": {
+        "0": "0 – low voltage, no power measurement (households)",
+        "1": "1 – low voltage, with power measurement",
+        "2": "2 – low voltage at the transformer station",
+        "3": "3 – medium voltage",
+        "4": "4 – medium voltage at the transformer station"
+      }
+    },
+    "forecast_method": {
+      "options": {
+        "current_month": "Average of this month's complete days",
+        "rolling_7": "Last 7 complete days",
+        "rolling_30": "Last 30 complete days",
+        "weekday_profile": "Weekday profile (last 8 weeks)"
+      }
+    },
+    "supplier_kind": {
+      "options": {
+        "et": "Single tariff (ET)",
+        "vtmt": "Two tariffs (VT/MT)",
+        "dynamic": "Dynamic (market price + margin)"
       }
     }
   }

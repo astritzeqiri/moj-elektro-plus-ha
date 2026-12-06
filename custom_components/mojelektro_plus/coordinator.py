@@ -29,6 +29,7 @@ from .api import (
     extract_gsrn,
     resolve_reading_types,
 )
+from .billing.manager import BillingManager
 from .const import (
     BACKFILL_COMPLETE,
     BACKFILL_ERROR,
@@ -164,6 +165,8 @@ class MojElektroCoordinator(DataUpdateCoordinator[Snapshot]):
         self.job_progress: dict[str, Any] | None = None
         self._unloading = False
         self.export_listeners: list[Callable[[], None]] = []
+        self.billing = BillingManager(hass, entry, store)
+        self._billing_task: asyncio.Task[Any] | None = None
 
     # ----------------------------------------------------------------- helpers
 
@@ -255,6 +258,8 @@ class MojElektroCoordinator(DataUpdateCoordinator[Snapshot]):
             returned.add(register)
             merged = self.store.registers[register].merge(readings)
             statistics.mark_dirty(self.store.meta["stats"][register], merged.earliest_change)
+            if register == REGISTER_IMPORT:
+                self.billing.invalidate(merged.earliest_change)
             if merged.earliest_change is not None and (
                 earliest is None or merged.earliest_change < earliest
             ):
@@ -286,6 +291,10 @@ class MojElektroCoordinator(DataUpdateCoordinator[Snapshot]):
 
     def _prune(self) -> None:
         cutoff = int((datetime.now(UTC) - timedelta(days=RETENTION_DAYS)).timestamp())
+        try:
+            self.billing.before_prune(cutoff)
+        except Exception:
+            _LOGGER.exception("Could not carry pruned costs into the cost statistic")
         for register in REGISTERS:
             dropped = self.store.registers[register].prune_before(cutoff)
             if dropped:
@@ -346,9 +355,45 @@ class MojElektroCoordinator(DataUpdateCoordinator[Snapshot]):
         if not self.backfill_running:
             await self._import_statistics()
         self.store.async_schedule_save()
+        if not self.backfill_running:
+            await self.async_update_billing()
         self.hass.loop.call_soon(self.async_start_backfill)
         async_dispatcher_send(self.hass, SIGNAL_UPDATED, self.config_entry.entry_id)
         return build_snapshot(self.store, today)
+
+    # ----------------------------------------------------------------- billing
+
+    async def async_update_billing(self, force_prices: bool = False) -> None:
+        """Refresh automatic prices when due and recompute costs.
+
+        Billing problems are logged and shown through the billing status; they
+        never fail the consumption refresh.
+        """
+        if not self.billing.enabled:
+            return
+        try:
+            await self.billing.async_refresh_prices(force=force_prices)
+        except Exception:
+            _LOGGER.exception("Could not refresh electricity prices")
+        await self.billing.async_update(self.today())
+
+    @callback
+    def schedule_billing_update(self) -> None:
+        """Recompute costs in the background, then tell entities and the panel."""
+        if self._unloading or not self.billing.enabled:
+            return
+        if self._billing_task is not None and not self._billing_task.done():
+            return
+
+        async def run() -> None:
+            await self.async_update_billing()
+            if not self._unloading:
+                self.async_update_listeners()
+                async_dispatcher_send(self.hass, SIGNAL_UPDATED, self.config_entry.entry_id)
+
+        self._billing_task = self.config_entry.async_create_background_task(
+            self.hass, run(), f"{DOMAIN} billing {self.meter_id}"
+        )
 
     # ---------------------------------------------------------------- backfill
 
@@ -484,16 +529,18 @@ class MojElektroCoordinator(DataUpdateCoordinator[Snapshot]):
             self.store.async_schedule_save()
             if not self._unloading:
                 self.notify()
+                self.schedule_billing_update()
 
     async def async_shutdown(self) -> None:
         """Stop background work and flush storage (safe to call twice)."""
         if self._unloading:
             return
         self._unloading = True
-        if self._job is not None and not self._job.done():
-            self._job.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await self._job
+        for task in (self._job, self._billing_task):
+            if task is not None and not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
         await self.store.async_save()
         await super().async_shutdown()
 
@@ -530,6 +577,7 @@ class MojElektroCoordinator(DataUpdateCoordinator[Snapshot]):
             "history_start": history_start(self.today(), self.history_months).isoformat(),
             "earliest_allowed": earliest_allowed(self.today()).isoformat(),
             "timezone": "Europe/Ljubljana",
+            "billing_enabled": self.billing.enabled,
         }
 
 

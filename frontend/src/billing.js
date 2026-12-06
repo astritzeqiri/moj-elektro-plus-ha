@@ -1,0 +1,302 @@
+// Billing section of the sidebar page. Every amount comes from the backend
+// (mojelektro_plus/billing); this file only formats and lays them out.
+
+import { escapeHtml as e, formatDateTime, formatDay, formatMonth, formatRange, numberFormatter } from "./format.js";
+
+export const CATEGORIES = [
+  "supplier_energy",
+  "network_energy",
+  "network_power",
+  "excess_power",
+  "contributions",
+  "excise",
+  "supplier_fee",
+];
+
+/** Replace each day point's value by its cost (EUR incl. VAT) for the chart. */
+export function costPoints(points, resolution, billing) {
+  if (!billing) return points;
+  if (resolution === "day") {
+    const byDay = new Map((billing.days || []).map((d) => [d.date, d.variable_incl_vat]));
+    return points.map((p) => ({ ...p, import: byDay.get(p.start) ?? null, export: undefined }));
+  }
+  if (resolution === "month") {
+    const byMonth = new Map((billing.months || []).map((m) => [m.month, m.total]));
+    return points.map((p) => ({ ...p, import: byMonth.get(p.start.slice(0, 7)) ?? null, export: undefined }));
+  }
+  return points;
+}
+
+function money(lang) {
+  const nf = numberFormatter(lang, 2, 2);
+  return (v) => (v == null ? "—" : `${nf(v)} €`);
+}
+
+function price(lang) {
+  const nf = numberFormatter(lang, 5, 4);
+  return (v) => (v == null ? "—" : `${nf(v)} €/kWh`);
+}
+
+function problemsText(t, problems, tariff) {
+  return (problems || [])
+    .map((p) =>
+      p === "dynamic_prices" && tariff?.spot_error === "not_in_plan"
+        ? t("billing.problems.spot_not_in_plan")
+        : t(`billing.problems.${p}`),
+    )
+    .join(" ");
+}
+
+function statusBanner(t, billing) {
+  const snap = billing.snapshot || {};
+  const period = billing.period;
+  const problems = period ? period.missing : snap.problems;
+  if (problems?.length) {
+    return `<div class="banner warn" role="status">${e(t("billing.missingTariffs"))} ${e(problemsText(t, problems, billing.tariff))}</div>`;
+  }
+  if (snap.status === "stale_prices") return `<div class="banner warn" role="status">${e(t("billing.stale"))}</div>`;
+  if (snap.status === "error") return `<div class="banner warn" role="alert">${e(t("billing.error"))}</div>`;
+  if (snap.status === "no_data") return `<div class="state">${e(t("billing.noData"))}</div>`;
+  return "";
+}
+
+const longMonth = (lang, day) => formatDay(lang, day, { month: "long", year: "numeric" });
+
+function pct(lang, value) {
+  return `${value > 0 ? "+" : ""}${numberFormatter(lang, 1)(value)} %`;
+}
+
+/** Contributions and excise are one line on the statement, as on the invoice. */
+function category(b, c) {
+  const v = b?.categories || {};
+  if (c === "contributions") return v.contributions == null || v.excise == null ? null : v.contributions + v.excise;
+  return v[c];
+}
+
+/** The invoice-style statement: one column per bill (to date, projected). */
+function statement(ctx, columns) {
+  const { t, lang } = ctx;
+  const m = money(lang);
+  const first = columns[0].bill;
+  const rows = CATEGORIES.filter((c) => c !== "excise")
+    .map((c) => {
+      const note =
+        c === "excess_power"
+          ? `<span class="sub">${e(t(first?.excess_status === "not_charged" ? "billing.excessNotCharged" : "billing.excessUnavailable"))}</span>`
+          : "";
+      const cells = columns.map((col) => `<td>${e(m(category(col.bill, c)))}</td>`).join("");
+      return `<tr${c === "excess_power" ? ' class="info"' : ""}><th scope="row">${e(t(`billing.cat.${c}`))}${note}</th>${cells}</tr>`;
+    })
+    .join("");
+  const vatRate = columns.map((col) => col.bill?.vat_rate).find((v) => v != null);
+  const row = (cls, label, key) =>
+    `<tr class="${cls}"><th scope="row">${e(label)}</th>${columns.map((col) => `<td>${e(m(col.bill?.[key]))}</td>`).join("")}</tr>`;
+  const head =
+    columns.length > 1
+      ? `<thead><tr><th scope="col"><span class="visually-hidden">${e(t("billing.item"))}</span></th>${columns
+          .map((col) => `<th scope="col">${e(col.label)}</th>`)
+          .join("")}</tr></thead>`
+      : "";
+  return `<table class="statement">
+    <caption class="visually-hidden">${e(t("billing.statement"))}</caption>
+    ${head}
+    <tbody>${rows}
+      ${row("sum", t("billing.subtotal"), "subtotal")}
+      ${row("", vatRate != null ? t("billing.vat", { pct: numberFormatter(lang, 0)(vatRate * 100) }) : t("billing.vatPlain"), "vat")}
+      ${row("sum total-row", t("billing.total"), "total")}
+    </tbody></table>`;
+}
+
+function averageDaily(billing) {
+  const days = (billing.days || []).filter((d) => d.complete);
+  if (!days.length || days.some((d) => d.variable_incl_vat == null)) return null;
+  return days.reduce((sum, d) => sum + d.variable_incl_vat, 0) / days.length;
+}
+
+function overview(ctx) {
+  const { t, lang, billing } = ctx;
+  const banner = statusBanner(t, billing);
+  const period = billing.period;
+  if (!period) return banner || `<p class="quiet">${e(t("billing.noDays"))}</p>`;
+  const snap = billing.snapshot || {};
+  const m = money(lang);
+  const kwh = numberFormatter(lang, 1, 1);
+  const kind = period.kind;
+  const forecast = kind === "month_to_date" ? snap.forecast : null;
+
+  let title;
+  if (kind === "month") title = t("billing.billFor", { month: longMonth(lang, period.first) });
+  else if (kind === "month_to_date") title = t("billing.soFar", { month: longMonth(lang, period.first) });
+  else if (period.first === period.last)
+    title = t("billing.costFor", { range: formatDay(lang, period.first, { weekday: "long", day: "numeric", month: "long" }) });
+  else title = t("billing.costFor", { range: formatRange(lang, period.first, period.last) });
+
+  const context = [];
+  if (period.data_last && period.data_last < period.last)
+    context.push(t("billing.through", { date: formatDay(lang, period.data_last, { day: "numeric", month: "long" }) }));
+  if (kind === "month") {
+    const prev = (billing.months || []).find((b) => b.month === previousMonth(period.first));
+    if (prev?.total && period.total != null) context.push(t("billing.vsPrevious", { pct: pct(lang, (period.total / prev.total - 1) * 100) }));
+  }
+
+  const figures = [
+    `<div class="lead"><dt>${e(kind === "month" ? t("billing.total") : kind === "month_to_date" ? t("billing.monthToDate") : t("billing.periodCost"))}</dt>
+      <dd>${e(m(period.total))}<span class="sub">${e(t("billing.inclVat"))}${context.length ? ` · ${e(context.join(" · "))}` : ""}</span></dd></div>`,
+  ];
+  if (forecast) {
+    figures.push(`<div class="lead"><dt>${e(t("billing.projectedBill", { month: longMonth(lang, period.first) }))}</dt>
+      <dd>${e(m(forecast.bill?.total))}<span class="sub"><span class="pill partial">${e(t("billing.estimate"))}</span> ${e(
+        t(`billing.methods.${forecast.method_used || "current_month"}`),
+      )}${snap.change_vs_previous != null ? ` · ${e(t("billing.vsPrevious", { pct: pct(lang, snap.change_vs_previous) }))}` : ""}</span></dd></div>`);
+  }
+  const facts = [
+    [t("billing.consumption"), `${kwh(period.kwh)} <small>${e(t("kwh"))}</small>`, forecast ? t("billing.projectedKwh", { kwh: kwh(forecast.projected_kwh) }) : ""],
+    [t("billing.effectivePrice"), e(price(lang)(period.effective_price)), t("billing.allCharges")],
+    [t("billing.averageDaily"), e(m(averageDaily(billing))), t("billing.variableOnly")],
+    [t("coverage"), `${numberFormatter(lang, 1)(period.coverage)} %`, t("billing.completeDays", { n: period.complete_days, total: period.days })],
+  ]
+    .map(([label, value, sub]) => `<div><dt>${e(label)}</dt><dd>${value}${sub ? `<span class="sub">${e(sub)}</span>` : ""}</dd></div>`)
+    .join("");
+
+  const columns = forecast
+    ? [
+        { label: t("billing.toDate"), bill: period },
+        { label: t("billing.projected"), bill: forecast.bill },
+      ]
+    : [{ label: t("billing.total"), bill: period }];
+
+  const notes = [];
+  if (period.fixed_prorated)
+    notes.push(t(kind === "month_to_date" ? "billing.prorated" : "billing.proratedPeriod"));
+  const single = period.months?.length === 1 ? period.months[0] : null;
+  const powerLines = (single?.lines || []).filter((l) => l.category === "network_power");
+  if (powerLines.length)
+    notes.push(
+      `${t("billing.powerDetail")} ${powerLines.map((l) => `${t("billing.block")} ${l.key}: ${numberFormatter(lang, 2)(l.quantity)} ${l.unit}`).join(" · ")}`,
+    );
+  if ((period.months?.length || 0) > 1) notes.push(t("billing.spansMonths", { n: period.months.length }));
+
+  return `
+    ${banner}
+    <div class="bill">
+      <h3 class="bill-title">${e(title)}</h3>
+      <dl class="bill-lead">${figures.join("")}</dl>
+      <div class="bill-body">
+        <div class="table-wrap">${statement(ctx, columns)}</div>
+        <dl class="bill-facts">${facts}</dl>
+      </div>
+      ${notes.map((n) => `<p class="quiet small">${e(n)}</p>`).join("")}
+    </div>`;
+}
+
+function previousMonth(first) {
+  const [y, mo] = first.split("-").map(Number);
+  const d = new Date(Date.UTC(y, mo - 2, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function dailyTable(ctx) {
+  const { t, lang, billing } = ctx;
+  const days = billing.days || [];
+  if (!days.length) return `<p class="quiet">${e(t("billing.noDays"))}</p>`;
+  const m = numberFormatter(lang, 2, 2);
+  const k = numberFormatter(lang, 2, 2);
+  const rows = days
+    .map((d) => {
+      const contributions = d.contributions == null || d.excise == null ? null : d.contributions + d.excise;
+      const note = d.missing?.length
+        ? t("billing.missingPrices")
+        : d.complete
+          ? ""
+          : t("billing.partialDay", { pct: numberFormatter(lang, 0)(d.coverage) });
+      return `<tr><th scope="row">${e(formatDay(lang, d.date, { weekday: "short", day: "numeric", month: "short" }))}</th>
+        <td>${k(d.kwh)}</td><td class="detail">${m(d.supplier)}</td><td class="detail">${m(d.network_energy)}</td><td class="detail">${m(contributions)}</td>
+        <td><strong>${m(d.variable_incl_vat)}</strong></td><td class="quiet">${e(note)}</td></tr>`;
+    })
+    .join("");
+  return `<div class="table-wrap"><table class="costs">
+    <caption class="visually-hidden">${e(t("billing.dailyTitle"))}</caption>
+    <thead><tr><th scope="col">${e(t("date"))}</th><th scope="col">${e(t("kwh"))}</th>
+      <th scope="col" class="detail">${e(t("billing.cat.supplier_energy"))} (€)</th><th scope="col" class="detail">${e(t("billing.cat.network_energy"))} (€)</th>
+      <th scope="col" class="detail">${e(t("billing.cat.contributions"))} (€)</th><th scope="col">${e(t("billing.totalInclVat"))} (€)</th>
+      <th scope="col"><span class="visually-hidden">${e(t("billing.note"))}</span></th></tr></thead>
+    <tbody>${rows}</tbody></table></div>
+    <p class="quiet small">${e(t("billing.dailyNote"))}</p>`;
+}
+
+function tariffInfo(ctx) {
+  const { t, lang, billing } = ctx;
+  const info = billing.tariff || {};
+  const prices = billing.current_prices || {};
+  const p = price(lang);
+  const fact = (label, value) => `<div><dt>${e(label)}</dt><dd>${value}</dd></div>`;
+  const supplier = [info.supplier, info.package].filter(Boolean).join(" · ") || "—";
+  return `<dl class="facts tariff">
+    ${fact(t("billing.supplier"), e(supplier))}
+    ${fact(t("billing.tariffType"), e(info.kind ? t(`billing.kinds.${info.kind}`) : "—"))}
+    ${fact(t("billing.priceSource"), e(t(`billing.sources.${info.source || "manual"}`)) + (info.overrides_active ? ` <span class="pill partial">${e(t("billing.overrides"))}</span>` : ""))}
+    ${fact(t("billing.network"), e(t("billing.userGroup", { n: info.user_group ?? 0 })) + (info.network_reference ? `<span class="sub">${e(info.network_reference)}</span>` : ""))}
+    ${fact(t("billing.lastUpdated"), info.last_updated ? e(formatDateTime(lang, info.last_updated)) : e(t("billing.manualPrices")))}
+    ${fact(t("billing.currentBlock"), prices.block ? e(`${prices.block} · ${t(`billing.seasons.${prices.season}`)} · ${t(`billing.dayTypes.${prices.day_type}`)}`) : "—")}
+    ${fact(t("billing.currentPrice"), `${e(p(prices.total_variable_incl_vat))}<span class="sub">${e(t("billing.currentPriceHint"))}</span>`)}
+  </dl>
+  ${info.stale ? `<div class="banner warn">${e(t("billing.stale"))}</div>` : ""}`;
+}
+
+function history(ctx) {
+  const { t, lang, billing } = ctx;
+  const period = billing.period;
+  const months = [...(billing.months || [])].reverse();
+  if (!months.length) return "";
+  const m = money(lang);
+  const k = numberFormatter(lang, 1, 1);
+  const rows = months
+    .map((b) => {
+      const effective = b.total != null && b.kwh ? b.total / b.kwh : null;
+      const flags = [
+        b.fixed_prorated ? t("billing.toDate") : "",
+        b.coverage < 100 ? `${numberFormatter(lang, 1)(b.coverage)} %` : "",
+        b.missing?.length ? t("billing.missingPrices") : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const current = period?.kind !== "range" && period?.first?.slice(0, 7) === b.month;
+      return `<tr${current ? ' aria-current="true"' : ""}><th scope="row"><button class="link" data-action="billing-month" data-month="${e(b.month)}">${e(formatMonth(lang, `${b.month}-01`))}</button></th><td>${k(b.kwh)}</td><td>${e(m(b.total))}</td><td>${e(price(lang)(effective))}</td><td class="quiet">${e(flags)}</td></tr>`;
+    })
+    .join("");
+  return `<div class="table-wrap"><table class="history">
+    <thead><tr><th scope="col">${e(t("month"))}</th><th scope="col">${e(t("kwh"))}</th><th scope="col">${e(t("billing.total"))}</th><th scope="col">${e(t("billing.effectivePrice"))}</th><th scope="col"><span class="visually-hidden">${e(t("billing.note"))}</span></th></tr></thead>
+    <tbody>${rows}</tbody></table></div>
+    <p class="quiet small">${e(t("billing.historyHint"))}</p>`;
+}
+
+/**
+ * @param {object} ctx
+ * @param {(key: string, vars?: object) => string} ctx.t
+ * @param {string} ctx.lang
+ * @param {object|null} ctx.billing  mojelektro_plus/billing result
+ * @param {string|null} ctx.error
+ * @param {string} ctx.tab  overview | daily | tariff | history
+ */
+export function renderBilling(ctx) {
+  const { t, billing, error, tab } = ctx;
+  if (error && !billing) return `<section class="card billing"><h2>${e(t("billing.title"))}</h2><div class="banner warn" role="alert">${e(error)}</div></section>`;
+  if (!billing) return `<section class="card billing"><h2>${e(t("billing.title"))}</h2><div class="state" role="status">${e(t("loading"))}</div></section>`;
+  const tabs = ["overview", "daily", "tariff", "history"];
+  const body = { overview, daily: dailyTable, tariff: tariffInfo, history }[tab] || overview;
+  return `<section class="card billing" aria-labelledby="billing-heading">
+    <div class="chart-head">
+      <h2 id="billing-heading">${e(t("billing.title"))}</h2>
+      <div class="seg" role="tablist" aria-label="${e(t("billing.title"))}">
+        ${tabs
+          .map(
+            (name) =>
+              `<button class="chip" role="tab" id="billing-tab-${name}" data-action="billing-tab" data-tab="${name}" aria-selected="${tab === name}" aria-controls="billing-panel">${e(t(`billing.tabs.${name}`))}</button>`,
+          )
+          .join("")}
+      </div>
+    </div>
+    <div id="billing-panel" role="tabpanel" aria-labelledby="billing-tab-${e(tab)}">${body(ctx)}</div>
+    <p class="quiet small">${e(t("billing.disclaimer"))}</p>
+  </section>`;
+}
