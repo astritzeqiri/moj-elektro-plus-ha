@@ -121,6 +121,10 @@ If something is wrong, the form says what: invalid token, meter not accessible w
 
 Recent days appear within seconds. Older months download in the background over a few minutes.
 
+## Dashboard card
+
+With billing on, add the **Moj Elektro: this month** card to any dashboard (**Edit dashboard → Add card**, search for *Moj Elektro*). It shows the bill so far, the projected bill, daily costs and the price now, with arrows to step back through earlier months' bills. It is loaded automatically with the integration, with no extra resource to add. **[Dashboard guide](docs/dashboard.md)**: the card, plus a ready-made *Electricity* view that combines it with Home Assistant's own cards.
+
 ## The Moj Elektro page
 
 Open **Moj Elektro** in the sidebar. It starts on the **latest day with data**, not on an empty "today".

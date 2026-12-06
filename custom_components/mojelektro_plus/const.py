@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "mojelektro_plus"
-VERSION: Final = "0.3.0"
+VERSION: Final = "0.4.0"
 NAME: Final = "Moj Elektro Plus"
 
 API_BASE_URL: Final = "https://api.informatika.si/mojelektro/v1"
@@ -81,6 +81,7 @@ PANEL_COMPONENT: Final = "mojelektro-plus-panel"
 PANEL_ICON: Final = "mdi:transmission-tower"
 STATIC_URL: Final = f"/{DOMAIN}_static"
 PANEL_FILE: Final = "mojelektro-panel.js"
+CARD_FILE: Final = "mojelektro-card.js"
 
 STORAGE_VERSION: Final = 1
 # 1.2 adds the "billing" metadata (Selectra cache, cost statistics).

@@ -14,6 +14,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 
 from .const import (
+    CARD_FILE,
     CONF_SIDEBAR,
     DEFAULT_SIDEBAR,
     DOMAIN,
@@ -28,6 +29,7 @@ from .const import (
 FRONTEND_DIR = Path(__file__).parent / "frontend"
 DATA_PANEL = f"{DOMAIN}_panel_registered"
 DATA_STATIC = f"{DOMAIN}_static_registered"
+DATA_CARD = f"{DOMAIN}_card_registered"
 
 
 async def async_register_static(hass: HomeAssistant) -> None:
@@ -38,6 +40,20 @@ async def async_register_static(hass: HomeAssistant) -> None:
     await hass.http.async_register_static_paths(
         [StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), True)]
     )
+
+
+async def async_register_card(hass: HomeAssistant) -> None:
+    """Load the dashboard card on every dashboard, once per process.
+
+    It stays registered after the last entry is removed (Home Assistant
+    cannot unload a module); the card then says no meter was found.
+    """
+    if hass.data.get(DATA_CARD):
+        return
+    hass.data[DATA_CARD] = True
+    await async_register_static(hass)
+    built = await hass.async_add_executor_job(_bundle_mtime, CARD_FILE)
+    frontend.add_extra_js_url(hass, f"{STATIC_URL}/{CARD_FILE}?v={VERSION}.{built}")
 
 
 def _wanted(hass: HomeAssistant, excluding: str | None) -> bool:
@@ -78,8 +94,8 @@ async def async_update_panel(
         hass.data[DATA_PANEL] = False
 
 
-def _bundle_mtime() -> int:
+def _bundle_mtime(name: str = PANEL_FILE) -> int:
     try:
-        return int((FRONTEND_DIR / PANEL_FILE).stat().st_mtime)
+        return int((FRONTEND_DIR / name).stat().st_mtime)
     except OSError:
         return 0

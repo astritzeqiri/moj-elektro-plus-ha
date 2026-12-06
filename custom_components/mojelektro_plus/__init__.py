@@ -27,7 +27,7 @@ from .const import (
     SERVICE_REFRESH_RANGE,
 )
 from .coordinator import MojElektroConfigEntry, MojElektroCoordinator, build_snapshot
-from .panel import async_update_panel
+from .panel import async_register_card, async_update_panel
 from .storage import MeterStore
 from .timeutil import local_today
 from .websocket import async_register as async_register_websocket
@@ -85,6 +85,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: MojElektroConfigEntry) -
         await coordinator.async_config_entry_first_refresh()
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await async_register_card(hass)
     if entry.options.get(CONF_SIDEBAR, DEFAULT_SIDEBAR):
         await async_update_panel(hass, including=entry.entry_id)
     else:

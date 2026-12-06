@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- New **Moj Elektro: this month** dashboard card: the bill so far and the projected bill, each with its kWh, daily costs, the price now and the effective price for the current month, with arrows to step back to the bills of earlier months. Hovering a day shows its cost and kWh, and wide cards label each day with its kWh. It loads automatically and can be added from the card picker. See the [dashboard guide](docs/dashboard.md), which also has a ready-made Electricity view built from Home Assistant's own cards.
+
 ## 0.3.0
 
 Electricity costs and bill forecasting (optional, off until you turn it on).

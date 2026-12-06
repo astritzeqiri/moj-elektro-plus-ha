@@ -45,8 +45,8 @@ flags, missing values).
 cd frontend
 npm ci
 npm test          # vitest + happy-dom
-npm run build     # writes custom_components/mojelektro_plus/frontend/mojelektro-panel.js
-npm run check     # fails if the committed bundle differs from a fresh build
+npm run build     # writes custom_components/mojelektro_plus/frontend/mojelektro-panel.js and mojelektro-card.js
+npm run check     # fails if a committed bundle differs from a fresh build
 ```
 
 The bundle is committed because HACS users do not run Node. Always rebuild

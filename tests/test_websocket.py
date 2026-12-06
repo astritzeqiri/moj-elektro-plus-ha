@@ -246,3 +246,18 @@ async def test_panel_module_is_served(hass, loaded, hass_client):
     body = await resp.text()
     assert "mojelektro-plus-panel" in body
     assert TOKEN not in body
+
+
+async def test_dashboard_card_is_served_and_loaded(hass, loaded, hass_client):
+    from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
+
+    urls = list(hass.data[DATA_EXTRA_MODULE_URL].urls)
+    card = [u for u in urls if "/mojelektro_plus_static/mojelektro-card.js?v=" in u]
+    assert len(card) == 1
+    client = await hass_client()
+    resp = await client.get(card[0])
+    assert resp.status == 200
+    body = await resp.text()
+    assert "mojelektro-plus-card" in body
+    assert "customCards" in body
+    assert TOKEN not in body

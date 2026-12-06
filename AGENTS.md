@@ -6,7 +6,7 @@ This guide applies to the `moj-elektro-plus-ha` repository. Follow the user's ta
 
 - Repository: `https://github.com/astritzeqiri/moj-elektro-plus-ha` (public), branch `main`. Remote `origin` uses SSH (`git@github.com:astritzeqiri/moj-elektro-plus-ha.git`).
 - One Home Assistant custom integration, domain **`mojelektro_plus`**, installed through the Home Assistant **Marketplace** (built-in HACS since HA 2026.11) or HACS on older versions. It must never reuse the domain `mojelektro`, which belongs to the older community integration.
-- Everything Home Assistant loads lives in `custom_components/mojelektro_plus/`, including the **built** sidebar page `frontend/mojelektro-panel.js` and the `brand/` icons. Marketplace/HACS users never run Node.
+- Everything Home Assistant loads lives in `custom_components/mojelektro_plus/`, including the **built** sidebar page `frontend/mojelektro-panel.js`, the dashboard card `frontend/mojelektro-card.js` (loaded on every dashboard via `frontend.add_extra_js_url`, so keep it small) and the `brand/` icons. Marketplace/HACS users never run Node.
 - Minimum Home Assistant: **2026.3.0** (`hacs.json`). Runtime checks use Core **2026.11.0**.
 
 | Path | Role |
@@ -22,7 +22,7 @@ This guide applies to the `moj-elektro-plus-ha` repository. Follow the user's ta
 | `sensor.py`, `button.py`, `config_flow.py`, `diagnostics.py` | Entities, flows, redacted diagnostics |
 | `billing/` | Optional billing: `calendar.py` (URO blocks, holidays), `engine.py` (bills), `forecasting.py`, `providers/` (manual, URO dataset, Selectra), `manager.py` (caches, cost statistic, Selectra refresh) |
 | `billing_flow.py`, `billing_sensor.py` | Billing options steps and sensors |
-| `frontend/` (repo root) | **Source** of the sidebar page, its tests and `build.mjs` |
+| `frontend/` (repo root) | **Source** of the sidebar page (`src/panel.js`) and the dashboard card (`src/card.js`), their tests and `build.mjs` |
 | `tests/` | pytest suite with a fake API (`tests/fake_api.py`); never calls the real API |
 | `script/docker-test` | Runs Python tests/lint in a `python:3.14` container |
 | `script/dev-ha`, `script/dev/mojelektro_dev_fake/` | Local dev Home Assistant and its optional synthetic-data helper |
@@ -61,8 +61,8 @@ Frontend, from `frontend/`:
 ```sh
 npm ci            # only when dependencies need installing
 npm test          # vitest + happy-dom
-npm run build     # writes custom_components/mojelektro_plus/frontend/mojelektro-panel.js
-npm run check     # fails if the committed bundle differs from a fresh build
+npm run build     # writes custom_components/mojelektro_plus/frontend/mojelektro-panel.js and mojelektro-card.js
+npm run check     # fails if a committed bundle differs from a fresh build
 ```
 
 Always rebuild after editing `frontend/src/` and commit the bundle with its source; CI runs `npm run check`.
@@ -112,7 +112,7 @@ Releases are what the Marketplace and HACS show as versions. Without a GitHub re
 
 The local dev instance runs the working tree, not the release; it already reflects the release once the release commit is checked out.
 
-Releases so far: `v0.1.0` (first version), `v0.2.0` (clearer sidebar page), `v0.2.1` (fixes: month presets end on the latest data, custom-range checks, history sensor state), `v0.3.0` (optional electricity costs and bill forecasting).
+Releases so far: `v0.1.0` (first version), `v0.2.0` (clearer sidebar page), `v0.2.1` (fixes: month presets end on the latest data, custom-range checks, history sensor state), `v0.3.0` (optional electricity costs and bill forecasting), `v0.4.0` (dashboard card).
 
 ## GitHub repository
 
