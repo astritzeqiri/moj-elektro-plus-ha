@@ -107,6 +107,81 @@ function statement(ctx, columns) {
     </tbody></table>`;
 }
 
+/**
+ * The amount typed from a real bill, in euros: null when empty, NaN when it is
+ * not an amount. Accepts "175.42", "175,42", "1.234,56", "1,234.56" and "€".
+ */
+export function parseAmount(text) {
+  let s = String(text ?? "").replace(/[\s\u00a0€]/g, "");
+  if (!s) return null;
+  const sep = Math.max(s.lastIndexOf(","), s.lastIndexOf("."));
+  // A separator followed by one or two digits is the decimal point; any
+  // other separators group thousands.
+  if (sep >= 0 && s.length - sep - 1 <= 2) s = `${s.slice(0, sep).replace(/[.,]/g, "")}.${s.slice(sep + 1)}`;
+  else s = s.replace(/[.,]/g, "");
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return Number.NaN;
+  const value = Number(s);
+  return value < 100000 ? value : Number.NaN;
+}
+
+function signedMoney(lang, value) {
+  const nf = numberFormatter(lang, 2, 2);
+  const sign = value > 0 ? "+" : value < 0 ? "−" : "±";
+  return `${sign}${nf(Math.abs(value))} €`;
+}
+
+/** "more" (paid more than calculated), "less" or "match"; null without both. */
+export function diffKind(actual, calculated) {
+  if (actual == null || calculated == null) return null;
+  const diff = Math.round((actual - calculated) * 100) / 100;
+  return diff > 0 ? "more" : diff < 0 ? "less" : "match";
+}
+
+/** The comparison as text, coloured: paid more, paid less or a match. */
+function diffHtml(text, kind) {
+  return text ? `<span class="diff ${kind}">${e(text)}</span>` : "";
+}
+
+/** How a real bill compares with the calculated one, or "" without both. */
+function actualDiff(t, lang, actual, calculated) {
+  if (actual == null || calculated == null) return "";
+  const diff = Math.round((actual - calculated) * 100) / 100;
+  if (diff === 0) return t("billing.actualMatches");
+  const share = calculated ? ` (${pct(lang, (diff / calculated) * 100)})` : "";
+  return t("billing.actualDiff", { diff: `${signedMoney(lang, diff)}${share}` });
+}
+
+/** The real bill of a past month: shown, added or edited (administrators). */
+function actualLead(ctx, period) {
+  const { t, lang, billing, admin, actualEdit } = ctx;
+  const month = period.first.slice(0, 7);
+  const actual = billing.actual_bills?.[month] ?? null;
+  if (admin && actualEdit?.month === month) {
+    const invalid = actualEdit.error ? ' aria-invalid="true"' : "";
+    return `<div class="lead actual"><dt><label for="actual-total">${e(t("billing.actualLabel"))}</label></dt>
+      <dd class="actual-form">
+        <div class="actual-row">
+          <span class="amount-field"><input id="actual-total" type="text" inputmode="decimal" autocomplete="off" spellcheck="false"
+            value="${e(actualEdit.value ?? "")}" aria-describedby="actual-help"${invalid}><span aria-hidden="true">€</span></span>
+          <button data-action="actual-save" ${actualEdit.saving ? "disabled" : ""}>${e(t("billing.actualSave"))}</button>
+          <button class="text-btn" data-action="actual-cancel">${e(t("billing.actualCancel"))}</button>
+          ${actual != null ? `<button class="text-btn danger" data-action="actual-remove">${e(t("billing.actualRemove"))}</button>` : ""}
+        </div>
+        <span class="sub${actualEdit.error ? " error" : ""}" id="actual-help"${actualEdit.error ? ' role="alert"' : ""}>${e(actualEdit.error || t("billing.actualHelp"))}</span>
+      </dd></div>`;
+  }
+  if (actual == null)
+    return admin
+      ? `<div class="lead actual"><dt>${e(t("billing.actualBill"))}</dt><dd class="actual-add">
+          <button class="text-btn" data-action="actual-edit">${e(t("billing.actualAdd"))}</button>
+          <span class="sub">${e(t("billing.actualWhy"))}</span></dd></div>`
+      : "";
+  return `<div class="lead actual"><dt>${e(t("billing.actualBill"))}</dt>
+    <dd><span class="amount">${e(money(lang)(actual))}</span><span class="sub">${diffHtml(actualDiff(t, lang, actual, period.total), diffKind(actual, period.total))}${
+      admin ? ` <button class="link" data-action="actual-edit">${e(t("billing.actualEdit"))}</button>` : ""
+    }</span></dd></div>`;
+}
+
 function averageDaily(billing) {
   const days = (billing.days || []).filter((d) => d.complete);
   if (!days.length || days.some((d) => d.variable_incl_vat == null)) return null;
@@ -140,9 +215,10 @@ function overview(ctx) {
   }
 
   const figures = [
-    `<div class="lead"><dt>${e(kind === "month" ? t("billing.total") : kind === "month_to_date" ? t("billing.monthToDate") : t("billing.periodCost"))}</dt>
+    `<div class="lead"><dt>${e(kind === "month" ? t(billing.actual_bills?.[period.first.slice(0, 7)] != null ? "billing.calculated" : "billing.total") : kind === "month_to_date" ? t("billing.monthToDate") : t("billing.periodCost"))}</dt>
       <dd>${e(m(period.total))}<span class="sub">${e(t("billing.inclVat"))}${context.length ? ` · ${e(context.join(" · "))}` : ""}</span></dd></div>`,
   ];
+  if (kind === "month") figures.push(actualLead(ctx, period));
   if (forecast) {
     figures.push(`<div class="lead"><dt>${e(t("billing.projectedBill", { month: longMonth(lang, period.first) }))}</dt>
       <dd>${e(m(forecast.bill?.total))}<span class="sub"><span class="pill partial">${e(t("billing.estimate"))}</span> ${e(
@@ -261,11 +337,19 @@ function history(ctx) {
         .filter(Boolean)
         .join(" · ");
       const current = period?.kind !== "range" && period?.first?.slice(0, 7) === b.month;
-      return `<tr${current ? ' aria-current="true"' : ""}><th scope="row"><button class="link" data-action="billing-month" data-month="${e(b.month)}">${e(formatMonth(lang, `${b.month}-01`))}</button></th><td>${k(b.kwh)}</td><td>${e(m(b.total))}</td><td>${e(price(lang)(effective))}</td><td class="quiet">${e(flags)}</td></tr>`;
+      const actual =
+        b.actual != null
+          ? `${e(m(b.actual))}${
+              b.total != null && !b.fixed_prorated
+                ? `<span class="sub diff ${diffKind(b.actual, b.total)}" title="${e(actualDiff(t, lang, b.actual, b.total))}">${e(signedMoney(lang, Math.round((b.actual - b.total) * 100) / 100))}</span>`
+                : ""
+            }`
+          : "";
+      return `<tr${current ? ' aria-current="true"' : ""}><th scope="row"><button class="link" data-action="billing-month" data-month="${e(b.month)}">${e(formatMonth(lang, `${b.month}-01`))}</button></th><td>${k(b.kwh)}</td><td>${e(m(b.total))}</td><td class="actual">${actual}</td><td>${e(price(lang)(effective))}</td><td class="quiet">${e(flags)}</td></tr>`;
     })
     .join("");
   return `<div class="table-wrap"><table class="history">
-    <thead><tr><th scope="col">${e(t("month"))}</th><th scope="col">${e(t("kwh"))}</th><th scope="col">${e(t("billing.total"))}</th><th scope="col">${e(t("billing.effectivePrice"))}</th><th scope="col"><span class="visually-hidden">${e(t("billing.note"))}</span></th></tr></thead>
+    <thead><tr><th scope="col">${e(t("month"))}</th><th scope="col">${e(t("kwh"))}</th><th scope="col">${e(t("billing.calculated"))}</th><th scope="col" class="actual-col">${e(t("billing.actualBill"))}</th><th scope="col">${e(t("billing.effectivePrice"))}</th><th scope="col"><span class="visually-hidden">${e(t("billing.note"))}</span></th></tr></thead>
     <tbody>${rows}</tbody></table></div>
     <p class="quiet small">${e(t("billing.historyHint"))}</p>`;
 }
@@ -277,6 +361,8 @@ function history(ctx) {
  * @param {object|null} ctx.billing  mojelektro_plus/billing result
  * @param {string|null} ctx.error
  * @param {string} ctx.tab  overview | daily | tariff | history
+ * @param {boolean} [ctx.admin]  may enter real bill amounts
+ * @param {{month: string, value: string, error?: string, saving?: boolean}|null} [ctx.actualEdit]
  */
 export function renderBilling(ctx) {
   const { t, billing, error, tab } = ctx;

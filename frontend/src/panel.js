@@ -2,7 +2,7 @@
 // WebSocket API (mojelektro_plus/* commands); never to Moj Elektro directly
 // and never sees the Moj Elektro API token.
 
-import { costPoints, renderBilling } from "./billing.js";
+import { costPoints, parseAmount, renderBilling } from "./billing.js";
 import { renderChart } from "./chart.js";
 import {
   PRESETS,
@@ -81,6 +81,7 @@ export class MojElektroPanel extends HTMLElement {
       billing: null, // mojelektro_plus/billing result for the selected period
       billingError: null,
       billingTab: "overview",
+      actualEdit: null, // the real bill being typed: {month, value, error, saving}
       measure: "kwh", // kwh | eur (day and month charts, when billing is on)
     };
     this._seq = 0;
@@ -90,7 +91,9 @@ export class MojElektroPanel extends HTMLElement {
     this._onChange = this._onChange.bind(this);
     this._onKey = this._onKey.bind(this);
     this._onPointer = this._onPointer.bind(this);
+    this._onInput = this._onInput.bind(this);
     this.shadowRoot.addEventListener("click", this._onClick);
+    this.shadowRoot.addEventListener("input", this._onInput);
     this.shadowRoot.addEventListener("change", this._onChange);
     this.shadowRoot.addEventListener("keydown", this._onKey);
     this.shadowRoot.addEventListener("pointermove", this._onPointer);
@@ -316,6 +319,7 @@ export class MojElektroPanel extends HTMLElement {
   async _loadData() {
     const s = this._state;
     if (!s.entryId || !s.start) return;
+    if (s.actualEdit && s.actualEdit.month !== s.start.slice(0, 7)) s.actualEdit = null;
     const seq = ++this._seq;
     s.dataLoading = true;
     s.error = null;
@@ -408,11 +412,75 @@ export class MojElektroPanel extends HTMLElement {
       this.shadowRoot.getElementById(`billing-tab-${s.billingTab}`)?.focus();
     } else if (action === "billing-month") {
       this._showMonth(target.dataset.month);
+    } else if (action === "actual-edit") {
+      const month = s.billing?.period?.first?.slice(0, 7);
+      const current = s.billing?.actual_bills?.[month];
+      s.actualEdit = { month, value: current != null ? numberFormatter(this._lang, 2, 2)(current) : "" };
+      this._render();
+      const input = this.shadowRoot.getElementById("actual-total");
+      input?.focus();
+      input?.select();
+    } else if (action === "actual-cancel") {
+      this._closeActual();
+    } else if (action === "actual-save") {
+      this._saveActual(false);
+    } else if (action === "actual-remove") {
+      this._saveActual(true);
     } else if (action === "table") {
       s.showTable = !s.showTable;
       this._render();
     } else if (action === "menu") {
       this.dispatchEvent(new Event("hass-toggle-menu", { bubbles: true, composed: true }));
+    }
+  }
+
+  _onInput(ev) {
+    const edit = this._state.actualEdit;
+    if (ev.target.id === "actual-total" && edit) edit.value = ev.target.value;
+  }
+
+  _closeActual() {
+    this._state.actualEdit = null;
+    this._render();
+    this.shadowRoot.querySelector('[data-action="actual-edit"]')?.focus();
+  }
+
+  /** Save the typed real bill (or remove it) and reload the costs. */
+  async _saveActual(remove) {
+    const s = this._state;
+    const edit = s.actualEdit;
+    if (!edit || edit.saving) return;
+    const total = remove ? null : parseAmount(edit.value);
+    if (!remove && (total == null || Number.isNaN(total))) {
+      edit.error = this._t("billing.actualInvalid");
+      this._render();
+      this.shadowRoot.getElementById("actual-total")?.focus();
+      return;
+    }
+    edit.saving = true;
+    edit.error = null;
+    this._render();
+    try {
+      const result = await this._ws("actual_bill", { entry_id: s.entryId, month: edit.month, total });
+      if (s.billing) {
+        const bills = { ...(s.billing.actual_bills || {}) };
+        if (result.total == null) delete bills[edit.month];
+        else bills[edit.month] = result.total;
+        s.billing = {
+          ...s.billing,
+          actual_bills: bills,
+          months: (s.billing.months || []).map((m) => (m.month === edit.month ? { ...m, actual: result.total } : m)),
+        };
+      }
+      s.actualEdit = null;
+      this._render();
+      this.shadowRoot.querySelector('[data-action="actual-edit"]')?.focus();
+    } catch (err) {
+      if (s.actualEdit !== edit) return;
+      edit.saving = false;
+      edit.error = this._errorText(err);
+      this._render();
+      this.shadowRoot.getElementById("actual-total")?.focus();
     }
   }
 
@@ -442,6 +510,10 @@ export class MojElektroPanel extends HTMLElement {
       this._renderChartOnly();
     } else if ((ev.target.id === "start" || ev.target.id === "end") && ev.key === "Enter") {
       this._applyCustom();
+    } else if (ev.target.id === "actual-total" && (ev.key === "Enter" || ev.key === "Escape")) {
+      ev.preventDefault();
+      if (ev.key === "Enter") this._saveActual(false);
+      else this._closeActual();
     }
   }
 
@@ -562,6 +634,8 @@ export class MojElektroPanel extends HTMLElement {
         return `<div class="card error" role="alert"><h2>${e(t("errorTitle"))}</h2><p>${e(s.error)}</p><button data-action="retry">${e(t("retry"))}</button></div>`;
       return this._content();
     })();
+    const typing = this.shadowRoot.activeElement?.id === "actual-total" ? this.shadowRoot.activeElement : null;
+    const caret = typing ? [typing.selectionStart, typing.selectionEnd] : null;
     this.shadowRoot.innerHTML = `
       <style>${STYLES}</style>
       <div class="toolbar">
@@ -573,6 +647,12 @@ export class MojElektroPanel extends HTMLElement {
         ${body}
       </main>`;
     this._mountMenu();
+    if (typing) {
+      // A background update re-rendered the page while a bill amount was typed.
+      const input = this.shadowRoot.getElementById("actual-total");
+      input?.focus();
+      if (input && caret[0] != null) input.setSelectionRange(caret[0], caret[1]);
+    }
     const chart = this.shadowRoot.getElementById("chart-wrap");
     if (chart && this._resize) {
       this._resize.disconnect();
@@ -632,7 +712,7 @@ export class MojElektroPanel extends HTMLElement {
       ${s.notice ? `<div class="banner ${s.notice.kind === "error" ? "warn" : "info"}" id="range-notice" role="${s.notice.kind === "error" ? "alert" : "status"}">${e(s.notice.text)}</div>` : ""}
       ${this._periodHeader(meter, admin, multi)}
       ${this._dataSection(meter, admin)}
-      ${this._billingOn ? renderBilling({ t, lang: this._lang, billing: s.billing, error: s.billingError, tab: s.billingTab }) : ""}
+      ${this._billingOn ? renderBilling({ t, lang: this._lang, billing: s.billing, error: s.billingError, tab: s.billingTab, admin, actualEdit: s.actualEdit }) : ""}
       ${this._statusLine(meter, admin)}
       <p class="foot">${e(t("timezoneNote"))} ${e(t(this._billingOn ? "costNoteBilling" : "costNote"))}</p>`;
   }

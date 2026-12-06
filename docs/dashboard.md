@@ -15,7 +15,7 @@ The card shows, for the current month:
 - The **average cost per day** (energy-dependent charges), the **price now** with its time block, and the **effective price** per kWh (all charges included).
 - A **Details** link to the Moj Elektro page in the sidebar.
 
-Use the **‹ ›** arrows next to the month to step through earlier months, back to the oldest month with readings. A past month shows its **bill** (with the change against the month before), its consumption and how many days had complete readings. Below are the daily costs, the average cost per day and the effective price. The **›** arrow stops at the current month. After a page reload the card opens on the current month again.
+Use the **‹ ›** arrows next to the month to step through earlier months, back to the oldest month with readings. A past month shows its **bill** (with the change against the month before) and, if you entered it on the Moj Elektro page, **your actual bill** with the difference. It also shows its consumption and how many days had complete readings. Below are the daily costs, the average cost per day and the effective price. The **›** arrow stops at the current month. After a page reload the card opens on the current month again.
 
 All amounts come from Home Assistant, the same as on the Moj Elektro page and in the sensors. Readings arrive with a delay (usually the next day), so the card never shows live consumption.
 

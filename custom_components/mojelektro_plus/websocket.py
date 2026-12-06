@@ -8,6 +8,8 @@ administrator. Responses never contain the Moj Elektro token.
 from __future__ import annotations
 
 from datetime import date
+import math
+import re
 from typing import Any
 
 try:
@@ -18,7 +20,8 @@ except ImportError:  # pragma: no cover - older Home Assistant
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
+from homeassistant.util import dt as dt_util
 
 from . import views
 from .billing.engine import day_cost
@@ -35,6 +38,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_data,
         ws_csv,
         ws_billing,
+        ws_actual_bill,
         ws_refresh,
         ws_backfill,
         ws_subscribe,
@@ -206,6 +210,7 @@ async def ws_billing(
         return days, period_bill(usage, start, end, today, tariffs, excess_charged)
 
     days, period = await hass.async_add_executor_job(compute)
+    actual = billing.actual_bills
     connection.send_result(
         msg["id"],
         {
@@ -214,13 +219,66 @@ async def ws_billing(
             "currency": "EUR",
             "timezone": "Europe/Ljubljana",
             "snapshot": snapshot.as_json() if snapshot else None,
-            "months": [m.as_json() for m in snapshot.months] if snapshot else [],
+            "months": [_with_actual(m.as_json(), actual) for m in snapshot.months]
+            if snapshot
+            else [],
+            "actual_bills": actual,
             "current_prices": billing.current_prices(),
             "tariff": billing.tariff_info(),
             "days": days,
             "period": period,
             "cost_statistic_id": cost_statistic_id(coordinator.meter_id),
         },
+    )
+
+
+def _with_actual(month: dict[str, Any], actual: dict[str, float]) -> dict[str, Any]:
+    """A month's calculated bill plus the user's real bill amount, if entered."""
+    return {**month, "actual": actual.get(month["month"])}
+
+
+MONTH_RE = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
+MAX_BILL = 100_000
+
+
+@websocket_api.websocket_command(
+    {
+        "type": f"{DOMAIN}/actual_bill",
+        vol.Required("entry_id"): str,
+        vol.Required("month"): str,
+        # EUR incl. VAT as on the bill; null removes the month's amount.
+        vol.Required("total"): object,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_actual_bill(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Save the amount of the user's real bill for a month, to compare with ours."""
+    coordinator = _coordinator(hass, connection, msg)
+    if coordinator is None:
+        return
+    month = msg["month"]
+    match = MONTH_RE.match(month)
+    if not match or month > coordinator.today().strftime("%Y-%m"):
+        connection.send_error(msg["id"], "invalid_format", "Choose this month or an earlier one.")
+        return
+    total = msg["total"]
+    if total is not None and (
+        isinstance(total, bool)
+        or not isinstance(total, int | float)
+        or not math.isfinite(total)
+        or not 0 <= total < MAX_BILL
+    ):
+        connection.send_error(msg["id"], "invalid_format", "Enter the bill amount in euros.")
+        return
+    coordinator.billing.set_actual_bill(
+        month, None if total is None else float(total), dt_util.utcnow()
+    )
+    async_dispatcher_send(hass, SIGNAL_UPDATED, coordinator.config_entry.entry_id)
+    connection.send_result(
+        msg["id"], {"month": month, "total": coordinator.billing.actual_bills.get(month)}
     )
 
 

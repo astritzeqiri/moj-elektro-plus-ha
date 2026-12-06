@@ -190,6 +190,27 @@ button.link {
   color: var(--primary-color); font-weight: 400; font-size: inherit; text-align: left;
 }
 button.link:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* The real bill, next to the calculated one: its own colour, and the
+   difference coloured by whether more or less was paid. */
+:host { --me-actual: var(--mojelektro-actual-color, #26a69a); }
+.bill-lead .actual { border-left: 3px solid var(--me-actual); padding-left: 14px; }
+.bill-lead .actual dt { color: var(--me-actual); font-weight: 500; }
+.bill-lead .actual .amount { color: var(--me-actual); }
+.diff.more { color: var(--error-color, #db4437); }
+.diff.less, .diff.match { color: var(--success-color, #43a047); }
+.history th.actual-col, .history td.actual { color: var(--me-actual); }
+.bill-lead .actual dd.actual-add, .bill-lead .actual dd.actual-form { font-size: 14px; line-height: 1.4; }
+.bill-lead .actual-add .text-btn { margin-left: -12px; font-size: 15px; }
+.bill-lead .actual button.link { font-size: 13px; margin-left: 4px; }
+.bill-lead .actual-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.amount-field { position: relative; display: inline-flex; align-items: center; }
+.amount-field input { width: 9em; padding-right: 28px; font-size: 16px; font-variant-numeric: tabular-nums; text-align: right; }
+.amount-field span { position: absolute; right: 10px; color: var(--me-quiet); pointer-events: none; }
+.amount-field input[aria-invalid="true"] { border-color: var(--error-color, #db4437); }
+.sub.error { color: var(--error-color, #db4437); }
+.text-btn.danger { color: var(--error-color, #db4437); }
+.history td.actual { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.history td.actual .sub { display: block; font-size: 12px; }
 .history tr[aria-current] th, .history tr[aria-current] td { background: var(--me-hover); }
 .history tr[aria-current] button.link { font-weight: 500; }
 .billing table th[scope="row"] { font-weight: 400; }

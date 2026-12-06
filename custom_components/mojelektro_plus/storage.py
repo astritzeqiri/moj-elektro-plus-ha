@@ -30,11 +30,15 @@ class _MigratingStore(Store[dict[str, Any]]):
             # 1.2: billing metadata. Interval data is unchanged.
             meta = old_data.setdefault("meta", {})
             meta.setdefault("billing", default_billing_meta())
+        if old_major_version == 1 and old_minor_version < 3:
+            # 1.3: actual bill amounts entered by the user, per month.
+            billing = old_data.setdefault("meta", {}).setdefault("billing", default_billing_meta())
+            billing.setdefault("actual_bills", {})
         return old_data
 
 
 def default_billing_meta() -> dict[str, Any]:
-    """Billing caches: Selectra prices and cost-statistics bookkeeping."""
+    """Billing caches: Selectra prices, cost-statistics bookkeeping, actual bills."""
     return {
         "selectra": {
             "versions": [],
@@ -46,6 +50,8 @@ def default_billing_meta() -> dict[str, Any]:
         },
         "spot": {"prices": {}, "last_success": None, "last_attempt": None, "last_error": None},
         "stats": {"anchor_hour": None, "anchor_sum": 0.0, "dirty_from": None, "signature": None},
+        # Amounts from the user's real bills: {"YYYY-MM": {"total": 175.42, "updated": iso}}.
+        "actual_bills": {},
     }
 
 

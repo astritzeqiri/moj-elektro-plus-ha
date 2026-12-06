@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "mojelektro_plus"
-VERSION: Final = "0.4.0"
+VERSION: Final = "0.5.0"
 NAME: Final = "Moj Elektro Plus"
 
 API_BASE_URL: Final = "https://api.informatika.si/mojelektro/v1"
@@ -85,7 +85,7 @@ CARD_FILE: Final = "mojelektro-card.js"
 
 STORAGE_VERSION: Final = 1
 # 1.2 adds the "billing" metadata (Selectra cache, cost statistics).
-STORAGE_MINOR_VERSION: Final = 2
+STORAGE_MINOR_VERSION: Final = 3
 STORAGE_SAVE_DELAY: Final = 15
 
 SIGNAL_UPDATED: Final = f"{DOMAIN}_updated"

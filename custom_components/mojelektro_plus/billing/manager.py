@@ -118,6 +118,24 @@ class BillingManager:
     def user_group(self) -> int:
         return int(self.config.get("user_group") or 0)
 
+    @property
+    def actual_bills(self) -> dict[str, float]:
+        """Amounts of the user's real bills (EUR incl. VAT) by month, oldest first."""
+        return {
+            month: value["total"]
+            for month, value in sorted((self.meta.get("actual_bills") or {}).items())
+            if isinstance(value, dict) and value.get("total") is not None
+        }
+
+    def set_actual_bill(self, month: str, total: float | None, now: datetime) -> None:
+        """Save (or with ``None`` remove) the amount of a real bill for ``month``."""
+        bills = self.meta.setdefault("actual_bills", {})
+        if total is None:
+            bills.pop(month, None)
+        else:
+            bills[month] = {"total": round(total, 2), "updated": now.isoformat()}
+        self.store.async_schedule_save()
+
     def build_tariffs(self) -> TariffSet:
         manual = ManualProvider(self.config)
         suppliers = manual.suppliers()

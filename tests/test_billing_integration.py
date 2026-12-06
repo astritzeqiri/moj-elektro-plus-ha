@@ -301,6 +301,92 @@ async def test_storage_1_1_is_migrated_without_losing_history(hass, fake_api, ha
     billing = store.meta["billing"]
     assert billing["selectra"]["versions"] == []
     assert billing["stats"]["anchor_sum"] == 0.0
+    assert billing["actual_bills"] == {}
+
+
+async def test_storage_1_2_gets_actual_bills(hass, fake_api, hass_storage):
+    from custom_components.mojelektro_plus.storage import MeterStore, default_billing_meta
+
+    entry = make_entry(history=0)
+    entry.add_to_hass(hass)
+    billing = default_billing_meta()
+    del billing["actual_bills"]
+    billing["stats"]["anchor_sum"] = 12.5
+    hass_storage[f"{DOMAIN}.{entry.entry_id}"] = {
+        "version": 1,
+        "minor_version": 2,
+        "key": f"{DOMAIN}.{entry.entry_id}",
+        "data": {
+            "meta": {"export_status": "not_provided", "billing": billing},
+            "registers": {"import": {"20550": {"v": [0.25] * 96}}, "export": {}},
+        },
+    }
+    store = MeterStore(hass, entry.entry_id)
+    await store.async_load()
+    assert store.registers["import"].chunks[20550].values[0] == 0.25
+    assert store.meta["billing"]["stats"]["anchor_sum"] == 12.5
+    assert store.meta["billing"]["actual_bills"] == {}
+
+
+async def test_actual_bill_is_saved_shown_and_removed(hass, fake_api, hass_ws_client):
+    entry = await setup(hass, billing_entry())
+    client = await hass_ws_client(hass)
+
+    async def send(**payload):
+        await client.send_json_auto_id(
+            {"type": f"{DOMAIN}/actual_bill", "entry_id": entry.entry_id, **payload}
+        )
+        return await client.receive_json()
+
+    async def billing():
+        await client.send_json_auto_id({"type": f"{DOMAIN}/billing", "entry_id": entry.entry_id})
+        return (await client.receive_json())["result"]
+
+    msg = await send(month="2026-03", total=81.234)
+    assert msg["success"]
+    assert msg["result"] == {"month": "2026-03", "total": 81.23}
+    result = await billing()
+    assert result["actual_bills"] == {"2026-03": 81.23}
+    march = next(m for m in result["months"] if m["month"] == "2026-03")
+    assert march["actual"] == 81.23
+    assert march["total"] != march["actual"]  # ours stays as calculated
+    april = next(m for m in result["months"] if m["month"] == "2026-04")
+    assert april["actual"] is None
+    saved = entry.runtime_data.store.meta["billing"]["actual_bills"]["2026-03"]
+    assert saved["total"] == 81.23
+
+    for bad in (
+        {"month": "2026-05", "total": 10},  # after this month
+        {"month": "2026-13", "total": 10},
+        {"month": "March", "total": 10},
+        {"month": "2026-03", "total": -1},
+        {"month": "2026-03", "total": "81"},
+        {"month": "2026-03", "total": True},
+    ):
+        msg = await send(**bad)
+        assert not msg["success"], bad
+        assert msg["error"]["code"] == "invalid_format"
+    assert (await billing())["actual_bills"] == {"2026-03": 81.23}
+
+    msg = await send(month="2026-03", total=None)
+    assert msg["result"] == {"month": "2026-03", "total": None}
+    assert (await billing())["actual_bills"] == {}
+
+
+async def test_actual_bill_needs_an_administrator(hass, fake_api, hass_ws_client, hass_admin_user):
+    entry = await setup(hass, billing_entry())
+    hass_admin_user.groups = []
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {
+            "type": f"{DOMAIN}/actual_bill",
+            "entry_id": entry.entry_id,
+            "month": "2026-03",
+            "total": 80,
+        }
+    )
+    msg = await client.receive_json()
+    assert msg["error"]["code"] == "unauthorized"
 
 
 def _suggested(result, field="valid_from"):

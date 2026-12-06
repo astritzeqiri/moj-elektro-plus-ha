@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- Record the amount of your **actual bill** for a month on the Moj Elektro page (administrators). The bill shows it next to the calculated total with the difference, the History tab adds a *Your bill* column, and the dashboard card shows it for past months. Your bill has its own colour, and the difference is red when you paid more than calculated and green when you paid less or the same. See [Record what you actually paid](docs/billing-setup.md#record-what-you-actually-paid).
+
 ## 0.4.0
 
 - New **Moj Elektro: this month** dashboard card: the bill so far and the projected bill, each with its kWh, daily costs, the price now and the effective price for the current month, with arrows to step back to the bills of earlier months. Hovering a day shows its cost and kWh, and wide cards label each day with its kWh. It loads automatically and can be added from the card picker. See the [dashboard guide](docs/dashboard.md), which also has a ready-made Electricity view built from Home Assistant's own cards.

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../src/panel.js";
-import { costPoints, renderBilling } from "../src/billing.js";
+import { costPoints, parseAmount, renderBilling } from "../src/billing.js";
 import { translator } from "../src/i18n.js";
 
 const TOKEN = "never-visible-token";
@@ -157,7 +157,7 @@ function billingResult(msg, overrides = {}) {
   };
 }
 
-function makeHass({ meter = METER, billing = billingResult, lang = "en" } = {}) {
+function makeHass({ meter = METER, billing = billingResult, lang = "en", admin = true, actualBill } = {}) {
   const calls = [];
   return {
     calls,
@@ -165,13 +165,14 @@ function makeHass({ meter = METER, billing = billingResult, lang = "en" } = {}) 
       language: lang,
       locale: { language: lang },
       connected: true,
-      user: { is_admin: true },
+      user: { is_admin: admin },
       callWS: vi.fn(async (msg) => {
         calls.push(msg);
         const kind = msg.type.split("/")[1];
         if (kind === "meters") return { meters: [meter] };
         if (kind === "data") return data(msg);
         if (kind === "billing") return billing(msg);
+        if (kind === "actual_bill" && actualBill) return actualBill(msg);
         throw new Error(`unexpected ${msg.type}`);
       }),
       connection: { subscribeMessage: vi.fn(async () => () => {}) },
@@ -362,5 +363,113 @@ describe("dynamic packages without a paid Selectra plan", () => {
     };
     const { root } = await mount({ billing });
     expect(root.querySelector(".billing").textContent).toContain("need a paid Selectra plan");
+  });
+});
+
+describe("real bills", () => {
+  const march = (actual) => (msg) =>
+    billingResult(msg, {
+      period: { ...periodFor(msg, "month"), first: "2026-03-01", last: "2026-03-31", total: 60.1 },
+      months: [bill("2026-03", 60.1, { fixed_prorated: false, actual }), bill("2026-04", 21.78)],
+      actual_bills: actual != null ? { "2026-03": actual } : {},
+    });
+  const settle = async () => {
+    for (let i = 0; i < 4; i++) await flush();
+  };
+
+  it("is entered on a past month's bill and compared with the calculation", async () => {
+    const { root, calls } = await mount({ billing: march(null), actualBill: (msg) => ({ month: msg.month, total: msg.total }) });
+    const section = root.querySelector(".billing");
+    expect(section.textContent).toContain("Add the amount from your bill");
+
+    root.querySelector('[data-action="actual-edit"]').click();
+    const input = root.getElementById("actual-total");
+    expect(root.activeElement).toBe(input);
+    expect(root.querySelector('label[for="actual-total"]').textContent).toBe("Amount on your bill, incl. VAT");
+
+    // Not an amount: explained, nothing saved.
+    input.value = "sixty";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    root.querySelector('[data-action="actual-save"]').click();
+    await settle();
+    expect(root.getElementById("actual-total").getAttribute("aria-invalid")).toBe("true");
+    expect(root.querySelector("#actual-help").textContent).toContain("for example 175.42");
+    expect(calls.some((c) => c.type.endsWith("/actual_bill"))).toBe(false);
+
+    const again = root.getElementById("actual-total");
+    again.value = "60,85";
+    again.dispatchEvent(new Event("input", { bubbles: true }));
+    again.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await settle();
+    expect(calls.find((c) => c.type.endsWith("/actual_bill"))).toMatchObject({ entry_id: "a", month: "2026-03", total: 60.85 });
+    const lead = root.querySelector(".bill-lead .actual");
+    expect(lead.textContent).toContain("Your bill");
+    expect(lead.textContent).toContain("60.85 €");
+    expect(lead.textContent).toContain("+0.75 € (+1.2 %) vs calculated");
+    expect(root.querySelector(".bill-lead .lead dt").textContent).toBe("Calculated");
+    // Paid more than calculated: the difference is coloured as such.
+    expect(lead.querySelector(".diff").classList.contains("more")).toBe(true);
+    expect(root.activeElement?.dataset.action).toBe("actual-edit");
+
+    root.querySelector('[data-tab="history"]').click();
+    const row = root.querySelector('[data-month="2026-03"]').closest("tr");
+    expect(row.querySelector("td.actual").textContent).toContain("60.85 €");
+    expect(row.querySelector("td.actual .diff.more").textContent).toBe("+0.75 €");
+  });
+
+  it("can be changed, removed or left alone", async () => {
+    const { root, calls } = await mount({ billing: march(60.1), actualBill: (msg) => ({ month: msg.month, total: msg.total }) });
+    expect(root.querySelector(".bill-lead .actual .diff.match").textContent).toBe("Matches the calculation");
+    root.querySelector('[data-action="actual-edit"]').click();
+    expect(root.getElementById("actual-total").value).toBe("60.10");
+    root.getElementById("actual-total").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(root.getElementById("actual-total")).toBeNull();
+
+    root.querySelector('[data-action="actual-edit"]').click();
+    root.querySelector('[data-action="actual-remove"]').click();
+    await settle();
+    expect(calls.filter((c) => c.type.endsWith("/actual_bill")).at(-1)).toMatchObject({ month: "2026-03", total: null });
+    expect(root.textContent).toContain("Add the amount from your bill");
+  });
+
+  it("shows a save error and keeps what was typed", async () => {
+    const actualBill = async () => {
+      throw Object.assign(new Error("Choose this month or an earlier one."), { code: "invalid_format" });
+    };
+    const { root } = await mount({ billing: march(null), actualBill });
+    root.querySelector('[data-action="actual-edit"]').click();
+    const input = root.getElementById("actual-total");
+    input.value = "61";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    root.querySelector('[data-action="actual-save"]').click();
+    await settle();
+    expect(root.querySelector("#actual-help").getAttribute("role")).toBe("alert");
+    expect(root.getElementById("actual-total").value).toBe("61");
+  });
+
+  it("is only shown, not editable, for other users", async () => {
+    const { root } = await mount({ billing: march(61), admin: false });
+    expect(root.querySelector(".bill-lead .actual").textContent).toContain("61.00 €");
+    expect(root.querySelector('[data-action="actual-edit"]')).toBeNull();
+    const none = await mount({ billing: march(null), admin: false });
+    expect(none.root.querySelector(".bill-lead .actual")).toBeNull();
+  });
+
+  it("is not offered for the current month or a range", async () => {
+    const { root } = await mount();
+    expect(root.querySelector(".bill-lead .actual")).toBeNull();
+  });
+
+  it("reads amounts the way they are written", () => {
+    expect(parseAmount("175.42")).toBe(175.42);
+    expect(parseAmount("175,42 €")).toBe(175.42);
+    expect(parseAmount("1.234,56")).toBe(1234.56);
+    expect(parseAmount("1,234.56")).toBe(1234.56);
+    expect(parseAmount("1.234")).toBe(1234);
+    expect(parseAmount("80")).toBe(80);
+    expect(parseAmount("  ")).toBeNull();
+    expect(parseAmount("-5")).toBeNaN();
+    expect(parseAmount("12.345.678,9")).toBeNaN();
+    expect(parseAmount("abc")).toBeNaN();
   });
 });

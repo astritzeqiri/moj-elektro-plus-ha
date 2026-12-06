@@ -136,7 +136,7 @@ Open **Moj Elektro** in the sidebar. It starts on the **latest day with data**, 
 - **Refresh** and **Re-download this period** (administrators) fetch new or corrected readings.
 - **Export CSV** — UTC and Europe/Ljubljana timestamps, kWh and kW averages, and a status per interval: `ok`, `flagged` or `missing`, with the quality codes.
 
-- **Electricity costs** (when billing is on) — the bill for the period you pick: a past month shows that month's bill, the current month shows the cost so far and the projected bill, and any other range shows its cost with monthly fixed charges counted only for its days. Each shows every charge, the subtotal, VAT and total, next to consumption, price per kWh and coverage. There is also a € toggle on the daily and monthly charts, a daily cost table, your tariffs and a monthly history where selecting a month opens its bill. Every amount is calculated by Home Assistant, not in the browser.
+- **Electricity costs** (when billing is on) — the bill for the period you pick: a past month shows that month's bill, the current month shows the cost so far and the projected bill, and any other range shows its cost with monthly fixed charges counted only for its days. Each shows every charge, the subtotal, VAT and total, next to consumption, price per kWh and coverage. There is also a € toggle on the daily and monthly charts, a daily cost table, your tariffs and a monthly history where selecting a month opens its bill. Every amount is calculated by Home Assistant, not in the browser. When your real bill arrives, administrators can enter its amount on that month's bill to compare it with the calculation.
 
 The page follows your Home Assistant theme and language (English or Slovenian) and works on phones.
 
@@ -242,7 +242,7 @@ Install the new version from **Settings → Marketplace → Moj Elektro Plus** (
 - **The token** is stored in Home Assistant's configuration storage (`.storage/core.config_entries`), like other integrations' credentials. Home Assistant does not encrypt that file, so keep your backups safe. The token is only used by the server; it never reaches the browser, entity attributes, logs or diagnostics.
 - **The Selectra token** (optional) is stored the same way and redacted from diagnostics, together with the answers you gave Selectra (such as a postcode).
 - **Readings** live in `config/.storage/mojelektro_plus.<entry>` and in Home Assistant's statistics, so backups include them.
-- **Every signed-in user** can open the Moj Elektro page and see the data. **Refreshing and re-downloading** need an administrator. Nothing is public.
+- **Every signed-in user** can open the Moj Elektro page and see the data. **Refreshing, re-downloading and entering actual bill amounts** need an administrator. Nothing is public.
 
 ## Removal
 

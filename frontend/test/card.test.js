@@ -167,6 +167,7 @@ function byMonth(msg) {
     effective_price: 0.19957,
   };
   result.days = [{ date: msg.start, variable_incl_vat: 5.1, complete: true }];
+  result.actual_bills = { "2026-11": 176.1 };
   return result;
 }
 
@@ -224,6 +225,9 @@ describe("month navigation", () => {
     expect(text).toContain("+16 % vs last month");
     expect(text).toContain("879.0 kWh");
     expect(text).toContain("30 of 30 days");
+    // The real bill entered on the Moj Elektro page, against the calculation.
+    expect(root.querySelector(".sofar .qty.actual").textContent).toBe("Your bill 176.10 € · +0.68 € vs calculated");
+    expect(root.querySelector(".sofar .qty.actual .diff.more")).not.toBeNull();
     expect(text).not.toContain("Projected bill");
     expect(text).not.toContain("Price now");
     expect(root.querySelector(".meter")).toBeNull();

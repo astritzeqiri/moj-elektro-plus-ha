@@ -181,6 +181,16 @@ Skip this step unless the network prices on your bill differ from the bundled UR
 
 Small differences of a cent or two come from rounding. Larger differences almost always come from a price, start date or power value.
 
+### Record what you actually paid
+
+When the bill arrives, open that month's bill on the Moj Elektro page and choose **Add the amount from your bill**. Enter the total to pay, including VAT, e.g. `175.42` or `175,42`, then **Save** (or press Enter).
+
+The bill then shows **Your bill**, in its own colour with a bar on the left, next to the calculated total. Below it is the difference, in red when you paid more than calculated and in green when you paid less or the same, e.g. *+0.68 € (+0.4 %) vs calculated*. The **History** tab lists it for every month, and the dashboard card shows it for past months. Use **Edit** to correct it, or **Remove** to delete it.
+
+- Only administrators can enter or change amounts. Everyone can see them.
+- It can be entered for this month or earlier months, but the comparison only appears once the month is complete.
+- The amount is only stored for comparison. It does not change the calculated bill, the sensors or the Energy dashboard.
+
 ## Troubleshooting
 
 | Message | Fix |

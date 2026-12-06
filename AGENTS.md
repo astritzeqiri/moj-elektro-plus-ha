@@ -43,7 +43,7 @@ This guide applies to the `moj-elektro-plus-ha` repository. Follow the user's ta
 - **Excess power is informative only** (URO rule) unless the user ticks that it is charged; then it is reported as not calculable, not estimated.
 - **The cost statistic** `mojelektro_plus:<meter>_energy_cost` (EUR, has_sum) holds only energy-dependent costs incl. VAT at measurement time. Fixed charges and forecasts never go into it. Its ID must not change; a tariff signature change rewrites it.
 - **The Selectra token** lives in `entry.data["selectra_token"]`; it and Selectra `inputs` are redacted from diagnostics. Never call Selectra from tests (mock it with `aioclient_mock`). The free plan has 60 calls a month and no raw spot prices: supplier prices are checked weekly, spot prices (dynamic packages, paid plans only) daily.
-- The sidebar page talks only to `mojelektro_plus/*` WebSocket commands. Reads need a signed-in user; refresh and backfill need an administrator.
+- The sidebar page talks only to `mojelektro_plus/*` WebSocket commands. Reads need a signed-in user; refresh, backfill and `actual_bill` (the user's real bill amounts, stored in `meta["billing"]["actual_bills"]`, comparison only) need an administrator.
 - Keep translations complete in `strings.json`, `translations/en.json`, `translations/sl.json` and `frontend/src/i18n.js` (a test checks the frontend keys match).
 
 ## Making a change
@@ -112,7 +112,7 @@ Releases are what the Marketplace and HACS show as versions. Without a GitHub re
 
 The local dev instance runs the working tree, not the release; it already reflects the release once the release commit is checked out.
 
-Releases so far: `v0.1.0` (first version), `v0.2.0` (clearer sidebar page), `v0.2.1` (fixes: month presets end on the latest data, custom-range checks, history sensor state), `v0.3.0` (optional electricity costs and bill forecasting), `v0.4.0` (dashboard card).
+Releases so far: `v0.1.0` (first version), `v0.2.0` (clearer sidebar page), `v0.2.1` (fixes: month presets end on the latest data, custom-range checks, history sensor state), `v0.3.0` (optional electricity costs and bill forecasting), `v0.4.0` (dashboard card), `v0.5.0` (actual bill amounts).
 
 ## GitHub repository
 

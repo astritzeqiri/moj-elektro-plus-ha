@@ -48,6 +48,9 @@ const STRINGS = {
     coverage: "Readings",
     daysComplete: "{n} of {total} days",
     previousMonth: "Previous month",
+    actual: "Your bill {amount}",
+    actualDiff: "{diff} vs calculated",
+    actualMatches: "matches",
     nextMonth: "Next month",
     noMonthData: "No readings for this month.",
   },
@@ -86,6 +89,9 @@ const STRINGS = {
     coverage: "Meritve",
     daysComplete: "{n} od {total} dni",
     previousMonth: "Prejšnji mesec",
+    actual: "Vaš račun {amount}",
+    actualDiff: "{diff} glede na izračun",
+    actualMatches: "se ujema",
     nextMonth: "Naslednji mesec",
     noMonthData: "Za ta mesec ni meritev.",
   },
@@ -132,6 +138,11 @@ ha-card, .card { display: block; height: 100%; padding: 16px; box-sizing: border
 .projected .value { color: var(--secondary-text-color); }
 .value small { font-size: 0.45em; color: var(--secondary-text-color); }
 .qty { font-size: 14px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+.qty.actual { --me-actual: var(--mojelektro-actual-color, #26a69a); margin-top: 2px; }
+.qty.actual .mark { display: inline-block; width: 8px; height: 8px; border-radius: 2px; background: var(--me-actual); margin-right: 6px; vertical-align: 1px; }
+.qty.actual .amount { color: var(--me-actual); font-weight: 500; }
+.diff.more { color: var(--error-color, #db4437); }
+.diff.less, .diff.match { color: var(--success-color, #43a047); }
 .sub { font-size: 12px; color: var(--secondary-text-color); margin-top: 3px; }
 .pill {
   display: inline-block; padding: 1px 8px; border-radius: 9px; font-size: 11px; font-weight: 500;
@@ -318,10 +329,28 @@ export function renderCardBody({ lang, t, meter, billing, error }) {
       }<div class="sub">${e(t("allCharges"))}</div></dd></div>`;
   } else {
     const complete = period.kind === "month";
+    const actual = complete ? (billing.actual_bills?.[first.slice(0, 7)] ?? null) : null;
+    let actualLine = "";
+    if (actual != null) {
+      const diff = period.total != null ? Math.round((actual - period.total) * 100) / 100 : null;
+      const diffText =
+        diff == null
+          ? ""
+          : diff === 0
+            ? t("actualMatches")
+            : t("actualDiff", {
+                diff: `${diff > 0 ? "+" : "−"}${numberFormatter(lang, 2, 2)(Math.abs(diff))} €`,
+              });
+      const kind = diff == null ? "" : diff > 0 ? "more" : diff < 0 ? "less" : "match";
+      actualLine = `<div class="qty actual"><span class="mark" aria-hidden="true"></span><span class="amount">${e(
+        t("actual", { amount: money(lang, actual) }),
+      )}</span>${diffText ? ` · <span class="diff ${kind}">${e(diffText)}</span>` : ""}</div>`;
+    }
     figures = `
       <div class="sofar">
         <div class="label">${e(t(complete ? "bill" : "costSoFar"))}</div>
         <div class="value">${e(money(lang, period.total))}</div>
+        ${actualLine}
         <div class="sub">${e([through, changeText].filter(Boolean).join(" · "))}</div>
       </div>
       <div class="projected">
