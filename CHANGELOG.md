@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.2
+
+Fixes for phones and tablets.
+
+- Tapping a day bar on the dashboard card or the Moj Elektro page now opens the day straight away. Before, iOS treated the first tap as a hover and dropped it, so taps on bars seemed to miss and other parts of the card reacted instead.
+- The month arrows on the dashboard card no longer scroll the page, and closing the day dialog leaves the page where it was.
+
 ## 0.6.1
 
 - The dashboard card is clearer when some prices are missing. Instead of dashes, it now leads with your **kWh** (so far and projected for the current month, or the month's consumption), and the bars show daily kWh. A note names exactly what is missing (for example your contracted power or the network tariff). When you have entered supplier prices, the card shows your supplier price and the supplier energy cost (excl. VAT). For a past month with your actual bill recorded, it shows that bill and the €/kWh you paid. Nothing is estimated: unknown totals stay hidden.

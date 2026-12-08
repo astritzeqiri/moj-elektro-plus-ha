@@ -255,6 +255,8 @@ describe("daily bars", () => {
     expect(tip.hidden).toBe(true);
 
     const plot = root.querySelector(".plot");
+    // Keyboard focus picks the latest day (a tap's focus does not).
+    vi.spyOn(plot, "matches").mockReturnValue(true);
     plot.dispatchEvent(new Event("focus"));
     expect(tip.textContent).toMatch(/^Wed,? 2 Dec: not priced · 41\.0 kWh$/);
     plot.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft" }));
@@ -288,6 +290,31 @@ describe("daily bars", () => {
     expect(dialog.textContent).toContain("6.40 €");
     dialog.querySelector('[data-action="close"]').click();
     expect(document.querySelector("mojelektro-plus-day-dialog")).toBeNull();
+  });
+
+  it("opens a day with a tap, without a hover tooltip first", async () => {
+    const { root } = await mount();
+    const touch = new Event("pointermove", { bubbles: true });
+    Object.defineProperty(touch, "pointerType", { value: "touch" });
+    root.querySelector('.col[data-i="0"]').dispatchEvent(touch);
+    // iOS drops the click when a "hover" changes the card, so touch shows nothing.
+    expect(root.querySelector(".tip").hidden).toBe(true);
+    expect(root.querySelector(".col.active")).toBeNull();
+    root.querySelector('.col[data-i="0"]').dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    for (let i = 0; i < 5; i++) await flush();
+    const dialog = document.querySelector("mojelektro-plus-day-dialog");
+    expect(dialog).not.toBeNull();
+    dialog.close();
+  });
+
+  it("keeps the page still when a month arrow is tapped", async () => {
+    const { root, el } = await mount({ result: byMonth });
+    const focus = vi.spyOn(HTMLElement.prototype, "focus");
+    root.querySelector('button[data-step="-1"]').dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    for (let i = 0; i < 5; i++) await flush();
+    expect(el.shadowRoot.querySelector(".month").textContent).toBe("November 2026");
+    expect(focus).not.toHaveBeenCalled();
+    focus.mockRestore();
   });
 
   it("has no tooltip for days without readings yet", () => {

@@ -143,7 +143,7 @@ export class MojElektroDayDialog extends HTMLElement {
       if (typeof this._dialog.showModal === "function") this._dialog.showModal();
       else this._dialog.setAttribute("open", "");
     }
-    this._dialog.focus();
+    this._dialog.focus({ preventScroll: true });
     this._load();
   }
 
@@ -268,6 +268,7 @@ export class MojElektroDayDialog extends HTMLElement {
   }
 
   _onPointer(ev) {
+    if (ev.pointerType === "touch") return; // a tap highlights through click
     const hit = ev.target.closest?.("rect.hit");
     if (!hit) return;
     const i = Number(hit.dataset.i);
@@ -427,8 +428,8 @@ export class MojElektroDayDialog extends HTMLElement {
   _restoreFocus(key) {
     if (!key) return;
     const el = this.shadowRoot.querySelector(key);
-    if (el && !el.disabled) el.focus();
-    else this._dialog.focus();
+    if (el && !el.disabled) el.focus({ preventScroll: true });
+    else this._dialog.focus({ preventScroll: true });
   }
 }
 

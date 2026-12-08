@@ -540,6 +540,9 @@ export class MojElektroPanel extends HTMLElement {
   }
 
   _onPointer(ev) {
+    // Touch has no hover: redrawing the chart under a finger replaces the
+    // bar before the tap's click arrives, so a tap acts through click only.
+    if (ev.pointerType === "touch") return;
     const hit = ev.target.closest?.("rect.hit");
     if (!hit) return;
     const i = Number(hit.dataset.i);
@@ -573,7 +576,7 @@ export class MojElektroPanel extends HTMLElement {
     const dialog = document.createElement(DAY_DIALOG_TAG);
     dialog.addEventListener("closed", () => {
       if (this._dayDialog === dialog) this._dayDialog = null;
-      this.shadowRoot.getElementById("chart")?.focus();
+      this.shadowRoot.getElementById("chart")?.focus({ preventScroll: true });
     });
     this._dayDialog = dialog;
     dialog.open({ hass: this._hass, meter: this._meter, date, narrow: this._narrow });

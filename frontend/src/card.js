@@ -250,6 +250,15 @@ function money(lang, value) {
   return value == null ? "—" : `${numberFormatter(lang, 2, 2)(value)} €`;
 }
 
+/** Whether focus came from the keyboard (true where the browser cannot tell). */
+function keyboardFocus(el) {
+  try {
+    return el.matches(":focus-visible");
+  } catch {
+    return true;
+  }
+}
+
 function listText(lang, items) {
   try {
     return new Intl.ListFormat(lang, { type: "conjunction" }).format(items);
@@ -664,13 +673,17 @@ class MojElektroPlusCard extends HTMLElement {
     if (!plot) return;
     this._active = null;
     plot.addEventListener("pointermove", (ev) => {
+      // Touch has no hover: changing the card under a finger makes iOS treat
+      // the tap as a hover and drop the click, so a tap opens the day instead.
+      if (ev.pointerType === "touch") return;
       const col = ev.target.closest?.(".col[data-i]");
       if (col) this._showDay(Number(col.dataset.i));
     });
     plot.addEventListener("pointerleave", () => this._showDay(null));
     plot.addEventListener("blur", () => this._showDay(null));
     plot.addEventListener("focus", () => {
-      if (this._active == null) this._showDay(this._lastWithData());
+      // Only keyboard focus picks a day; a tap focuses the plot too.
+      if (this._active == null && keyboardFocus(plot)) this._showDay(this._lastWithData());
     });
     plot.addEventListener("keydown", (ev) => this._onPlotKey(ev));
     plot.addEventListener("click", (ev) => {
@@ -695,7 +708,7 @@ class MojElektroPlusCard extends HTMLElement {
     const dialog = document.createElement(DAY_DIALOG_TAG);
     dialog.addEventListener("closed", () => {
       if (this._dayDialog === dialog) this._dayDialog = null;
-      this.shadowRoot.querySelector(".plot")?.focus();
+      this.shadowRoot.querySelector(".plot")?.focus({ preventScroll: true });
     });
     this._dayDialog = dialog;
     dialog.open({ hass: this._hass, meter: this._meter, date: bar.date, narrow: window.innerWidth < 720 });
@@ -758,7 +771,8 @@ class MojElektroPlusCard extends HTMLElement {
       const next = addMonths(this._shownMonth, Number(nav.dataset.step));
       this._month = next >= this._currentMonth ? null : next;
       // The card re-renders: keep keyboard focus on the arrow that was used.
-      this._restoreFocus = nav.dataset.step;
+      // Not after a tap or click (detail > 0): focusing would scroll the page.
+      this._restoreFocus = ev.detail === 0 ? nav.dataset.step : null;
       this._load();
       return;
     }
@@ -849,7 +863,7 @@ class MojElektroPlusCard extends HTMLElement {
     if (this._restoreFocus) {
       const buttons = [...this.shadowRoot.querySelectorAll("button[data-step]")];
       const same = buttons.find((b) => b.dataset.step === this._restoreFocus && !b.disabled);
-      (same || buttons.find((b) => !b.disabled))?.focus();
+      (same || buttons.find((b) => !b.disabled))?.focus({ preventScroll: true });
       if (!this._busy) this._restoreFocus = null;
     }
   }
