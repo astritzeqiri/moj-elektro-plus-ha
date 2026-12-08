@@ -317,6 +317,28 @@ describe("daily bars", () => {
     focus.mockRestore();
   });
 
+  it("switches months without rebuilding the card or letting it collapse", async () => {
+    let release;
+    const { root, el } = await mount({
+      result: (msg) =>
+        msg.start === "2026-12-01" ? byMonth(msg) : new Promise((resolve) => (release = () => resolve(byMonth(msg)))),
+    });
+    const card = root.querySelector("ha-card");
+    const arrow = root.querySelector('button[data-step="-1"]');
+    Object.defineProperty(el, "offsetHeight", { configurable: true, get: () => 420 });
+    arrow.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    await flush();
+    // While the month loads the card keeps its height and its elements.
+    expect(el.style.minHeight).toBe("420px");
+    expect(root.querySelector("ha-card")).toBe(card);
+    expect(root.querySelector('button[data-step="-1"]')).toBe(arrow);
+    release();
+    for (let i = 0; i < 5; i++) await flush();
+    expect(root.querySelector(".month").textContent).toBe("November 2026");
+    expect(root.querySelector("ha-card")).toBe(card);
+    expect(el.style.minHeight).toBe("");
+  });
+
   it("has no tooltip for days without readings yet", () => {
     const t = cardStrings("en");
     expect(dayText("en", t, { date: "2026-12-20", value: undefined })).toBe("");

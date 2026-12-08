@@ -167,6 +167,7 @@ ha-card, .card { display: block; height: 100%; padding: 16px; box-sizing: border
 .nav button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 0; }
 .nav svg { width: 22px; height: 22px; fill: currentColor; }
 .foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.foot[hidden] { display: none; }
 .title { margin: 0; font-size: 16px; font-weight: 500; color: var(--primary-text-color); }
 .title span { color: var(--secondary-text-color); font-weight: 400; }
 .link {
@@ -838,27 +839,46 @@ class MojElektroPlusCard extends HTMLElement {
     const prevOff = !canNavigate || shown <= this._firstMonth;
     const nextOff = !canNavigate || shown >= this._currentMonth;
     const monthLabel = formatDay(lang, shown, { month: "long", year: "numeric" });
-    this.shadowRoot.innerHTML = `<style>${STYLES}</style>
-      <ha-card>
-        <div class="head">
+    // Build the card once and update its parts. Replacing the whole card made
+    // it collapse for a moment, and when it is the last card on a dashboard
+    // the page then scrolled up by its height (seen in the iOS app).
+    if (!this._parts) {
+      this.shadowRoot.innerHTML = `<style>${STYLES}</style>
+        <ha-card><div class="head"></div><div class="body"></div><p class="foot"></p></ha-card>`;
+      const q = (sel) => this.shadowRoot.querySelector(sel);
+      this._parts = { head: q(".head"), body: q(".body"), foot: q(".foot") };
+    }
+    const { head, body: bodyEl, foot } = this._parts;
+    // Hold the height while a month loads, so the page under it stays put.
+    if (this._busy && this.offsetHeight) this.style.minHeight = `${this.offsetHeight}px`;
+    else this.style.minHeight = "";
+    // The title and arrows stay the same elements; only their state changes.
+    const headKey = `${title}|${canNavigate}|${lang}`;
+    if (this._headKey !== headKey) {
+      this._headKey = headKey;
+      head.innerHTML = `
           <h2 class="title">${e(title)}</h2>
           ${
             canNavigate
               ? `<div class="nav">
-            <button type="button" data-step="-1" aria-label="${e(t("previousMonth"))}" title="${e(t("previousMonth"))}"${prevOff ? " disabled" : ""}>${CHEVRON_LEFT}</button>
-            <span class="month" aria-live="polite">${e(monthLabel)}</span>
-            <button type="button" data-step="1" aria-label="${e(t("nextMonth"))}" title="${e(t("nextMonth"))}"${nextOff ? " disabled" : ""}>${CHEVRON_RIGHT}</button>
+            <button type="button" data-step="-1" aria-label="${e(t("previousMonth"))}" title="${e(t("previousMonth"))}">${CHEVRON_LEFT}</button>
+            <span class="month" aria-live="polite"></span>
+            <button type="button" data-step="1" aria-label="${e(t("nextMonth"))}" title="${e(t("nextMonth"))}">${CHEVRON_RIGHT}</button>
           </div>`
               : ""
-          }
-        </div>
-        <div class="${this._busy && this._billing ? "loading" : ""}">${body}</div>
-        ${
-          canNavigate
-            ? `<p class="foot"><span>${e(t("delayed"))}</span>${hasPanel ? `<a class="link" href="${PANEL_PATH}">${e(t("details"))}</a>` : ""}</p>`
-            : ""
-        }
-      </ha-card>`;
+          }`;
+    }
+    const month = head.querySelector(".month");
+    if (month && month.textContent !== monthLabel) month.textContent = monthLabel;
+    const [prev, next] = head.querySelectorAll("button[data-step]");
+    if (prev) prev.disabled = prevOff;
+    if (next) next.disabled = nextOff;
+    bodyEl.className = `body${this._busy && this._billing ? " loading" : ""}`;
+    bodyEl.innerHTML = body;
+    foot.hidden = !canNavigate;
+    foot.innerHTML = canNavigate
+      ? `<span>${e(t("delayed"))}</span>${hasPanel ? `<a class="link" href="${PANEL_PATH}">${e(t("details"))}</a>` : ""}`
+      : "";
     this._bindPlot();
     if (this._restoreFocus) {
       const buttons = [...this.shadowRoot.querySelectorAll("button[data-step]")];

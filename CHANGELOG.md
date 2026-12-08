@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.3
+
+- Switching months on the dashboard card no longer scrolls the page. The card used to be rebuilt on every switch and collapsed for a moment, which made the page jump up when it was the last card on a dashboard (seen in the iOS app). It now updates in place and keeps its height while the month loads.
+
 ## 0.6.2
 
 Fixes for phones and tablets.
