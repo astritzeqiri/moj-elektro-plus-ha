@@ -112,7 +112,7 @@ Releases are what the Marketplace and HACS show as versions. Without a GitHub re
 
 The local dev instance runs the working tree, not the release; it already reflects the release once the release commit is checked out.
 
-Releases so far: `v0.1.0` (first version), `v0.2.0` (clearer sidebar page), `v0.2.1` (fixes: month presets end on the latest data, custom-range checks, history sensor state), `v0.3.0` (optional electricity costs and bill forecasting), `v0.4.0` (dashboard card), `v0.5.0` (actual bill amounts), `v0.6.0` (day dialog, page opens on this month).
+Releases so far: `v0.1.0` (first version), `v0.2.0` (clearer sidebar page), `v0.2.1` (fixes: month presets end on the latest data, custom-range checks, history sensor state), `v0.3.0` (optional electricity costs and bill forecasting), `v0.4.0` (dashboard card), `v0.5.0` (actual bill amounts), `v0.6.0` (day dialog, page opens on this month), `v0.6.1` (card leads with kWh when prices are missing).
 
 ## GitHub repository
 

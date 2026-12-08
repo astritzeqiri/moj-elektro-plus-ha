@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- The dashboard card is clearer when some prices are missing. Instead of dashes, it now leads with your **kWh** (so far and projected for the current month, or the month's consumption), and the bars show daily kWh. A note names exactly what is missing (for example your contracted power or the network tariff). When you have entered supplier prices, the card shows your supplier price and the supplier energy cost (excl. VAT). For a past month with your actual bill recorded, it shows that bill and the €/kWh you paid. Nothing is estimated: unknown totals stay hidden.
+
 ## 0.6.0
 
 - The Moj Elektro page now opens on **this month** instead of the latest day (or on last month on the 1st, before the new month has any data).

@@ -57,6 +57,27 @@ const STRINGS = {
     actualMatches: "matches",
     nextMonth: "Next month",
     noMonthData: "No readings for this month.",
+    missingFor: "Totals need {list}.",
+    missingHint: "Add them in the integration's Electricity billing options.",
+    need_supplier_tariff: "supplier prices",
+    need_dynamic_prices: "market prices",
+    need_network_tariff: "the network tariff",
+    need_network_blocks: "time blocks",
+    need_contributions: "contributions and excise duty",
+    need_vat: "VAT",
+    need_contracted_power: "your contracted power",
+    need_contribution_power: "the contribution billing power",
+    dailyKwh: "Daily consumption",
+    projectedUse: "Projected use",
+    ofProjectedUse: "{pct} of the projected use",
+    supplierEnergy: "Supplier energy",
+    supplierPrice: "Supplier price",
+    exclVat: "excl. VAT",
+    inclVat: "incl. VAT",
+    monthAverage: "month average, excl. VAT",
+    yourBill: "Your bill",
+    onYourBill: "{price} €/kWh on your bill",
+    perDay: "complete days",
   },
   sl: {
     name: "Moj Elektro: ta mesec",
@@ -98,6 +119,27 @@ const STRINGS = {
     actualMatches: "se ujema",
     nextMonth: "Naslednji mesec",
     noMonthData: "Za ta mesec ni meritev.",
+    missingFor: "Za zneske manjka: {list}.",
+    missingHint: "Dodajte v možnostih obračuna elektrike v integraciji.",
+    need_supplier_tariff: "cene dobavitelja",
+    need_dynamic_prices: "borzne cene",
+    need_network_tariff: "omrežnina",
+    need_network_blocks: "časovni bloki",
+    need_contributions: "prispevki in trošarina",
+    need_vat: "DDV",
+    need_contracted_power: "dogovorjena moč",
+    need_contribution_power: "obračunska moč za prispevek",
+    dailyKwh: "Dnevna poraba",
+    projectedUse: "Napoved porabe",
+    ofProjectedUse: "{pct} napovedane porabe",
+    supplierEnergy: "Energija dobavitelja",
+    supplierPrice: "Cena dobavitelja",
+    exclVat: "brez DDV",
+    inclVat: "z DDV",
+    monthAverage: "povprečje meseca, brez DDV",
+    yourBill: "Vaš račun",
+    onYourBill: "{price} €/kWh po vašem računu",
+    perDay: "celi dnevi",
   },
 };
 
@@ -190,6 +232,13 @@ ha-card, .card { display: block; height: 100%; padding: 16px; box-sizing: border
 .facts dd { margin: 2px 0 0; font-size: 15px; color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
 .facts small { font-size: 12px; color: var(--secondary-text-color); }
 .note { margin: 0; font-size: 13px; color: var(--secondary-text-color); }
+.info {
+  margin: 0 0 14px; padding: 8px 10px; border-radius: 6px; font-size: 13px; line-height: 1.4;
+  color: var(--primary-text-color); background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.12);
+}
+.info span { color: var(--secondary-text-color); }
+.qty .amount { color: var(--primary-text-color); }
+.value.actual { color: var(--mojelektro-actual-color, #26a69a); }
 .warn { margin: 0 0 12px; font-size: 13px; color: var(--error-color, #db4437); }
 .foot { margin: 10px 0 0; font-size: 11px; color: var(--secondary-text-color); }
 .loading { opacity: 0.55; transition: opacity 0.2s ease-out; }
@@ -199,6 +248,14 @@ ha-card, .card { display: block; height: 100%; padding: 16px; box-sizing: border
 
 function money(lang, value) {
   return value == null ? "—" : `${numberFormatter(lang, 2, 2)(value)} €`;
+}
+
+function listText(lang, items) {
+  try {
+    return new Intl.ListFormat(lang, { type: "conjunction" }).format(items);
+  } catch {
+    return items.join(", ");
+  }
 }
 
 function pct(lang, value) {
@@ -221,22 +278,30 @@ export function dailyBars(days, first, last) {
 }
 
 /** Tooltip text for one day; empty for days without readings. */
-export function dayText(lang, t, bar) {
+export function dayText(lang, t, bar, byKwh = false) {
   if (!bar || bar.value === undefined) return "";
   const date = formatDay(lang, bar.date, { weekday: "short", day: "numeric", month: "short" });
+  const kwh = bar.kwh == null ? "" : `${numberFormatter(lang, 1, 1)(bar.kwh)} kWh`;
+  // Without prices for the month the bars are kWh; "not priced" on every day adds nothing.
+  if (byKwh && bar.value === null) return `${date}: ${kwh || t("notPriced")}`;
   const cost = bar.value === null ? t("notPriced") : money(lang, bar.value);
-  const kwh = bar.kwh == null ? "" : ` · ${numberFormatter(lang, 1, 1)(bar.kwh)} kWh`;
-  return `${date}: ${cost}${kwh}`;
+  return `${date}: ${cost}${kwh ? ` · ${kwh}` : ""}`;
 }
 
-function barsHtml(lang, bars) {
+/** The card shows kWh instead of € when the month's prices are incomplete. */
+function byKwh(billing) {
+  return billing?.period?.total == null;
+}
+
+function barsHtml(lang, bars, kwhMode = false) {
   if (!bars.length) return "";
+  if (kwhMode) bars = bars.map((b) => (b.value === undefined ? b : { ...b, value: b.kwh ?? null }));
   const max = Math.max(...bars.map((b) => b.value || 0), 0.01);
   const label = numberFormatter(lang, 0);
   return bars
     .map((b, i) => {
       if (b.value === undefined) return `<div class="col"><span class="bar day"></span></div>`;
-      const kwh = b.kwh == null ? "" : `<span class="kwh">${e(label(b.kwh))}</span>`;
+      const kwh = b.kwh == null || kwhMode ? "" : `<span class="kwh">${e(label(b.kwh))}</span>`;
       if (b.value === null) return `<div class="col" data-i="${i}">${kwh}<span class="bar gap"></span></div>`;
       const h = Math.max(3, (b.value / max) * 100);
       return `<div class="col" data-i="${i}">${kwh}<span class="bar" style="height:${h.toFixed(1)}%"></span></div>`;
@@ -267,6 +332,8 @@ export function renderCardBody({ lang, t, meter, billing, error }) {
   const period = billing.period;
   const snap = billing.snapshot || {};
   if (!period) return `<p class="note">${e(t(billing.current ? "noData" : "noMonthData"))}</p>`;
+
+  if (byKwh(billing)) return renderEnergyBody({ lang, t, billing, snap, period });
 
   const current = period.kind === "month_to_date";
   const forecast = current ? snap.forecast?.bill : null;
@@ -370,16 +437,122 @@ export function renderCardBody({ lang, t, meter, billing, error }) {
       <div><dt>${e(t("coverage"))}</dt><dd>${numberFormatter(lang, 1)(period.coverage)} <small>%</small></dd></div>`;
   }
 
+  return layout({ lang, t, banner: banner ? `<p class="warn" role="status">${e(banner)}</p>` : "", figures, extra, bars, facts });
+}
+
+function layout({ lang, t, banner, figures, extra, bars, facts, kwhMode = false }) {
+  const first = bars[0]?.date;
+  const last = bars[bars.length - 1]?.date;
   return `
-    ${banner ? `<p class="warn" role="status">${e(banner)}</p>` : ""}
+    ${banner}
     <div class="figures">${figures}</div>
     ${extra}
     <div class="bars">
-      <div class="plot" tabindex="0" role="group" aria-label="${e(t("dailyCost"))}" aria-describedby="tip">${barsHtml(lang, bars)}</div>
+      <div class="plot" tabindex="0" role="group" aria-label="${e(t(kwhMode ? "dailyKwh" : "dailyCost"))}" aria-describedby="tip">${barsHtml(lang, bars, kwhMode)}</div>
       <div class="tip" id="tip" role="status" hidden></div>
       <div class="axis"><span>${e(formatDay(lang, first))}</span><span>${e(formatDay(lang, last))}</span></div>
     </div>
     <dl class="facts">${facts}</dl>`;
+}
+
+/**
+ * The month when its bill cannot be priced: consumption leads, and whatever
+ * is known for sure (the supplier price and the energy it adds, the user's
+ * own bill) is shown with what it covers. Nothing is estimated here.
+ */
+function renderEnergyBody({ lang, t, billing, snap, period }) {
+  const current = period.kind === "month_to_date";
+  const first = period.first;
+  const last = monthEnd(first);
+  const bars = dailyBars(billing.days, first, last);
+  const kwh = numberFormatter(lang, 1, 1);
+  const price = numberFormatter(lang, 4, 4);
+  const fact = (label, value, sub) =>
+    `<div><dt>${e(label)}</dt><dd>${value}${sub ? `<div class="sub">${e(sub)}</div>` : ""}</dd></div>`;
+
+  const needs = (period.missing || []).map((code) => {
+    const label = t(`need_${code}`);
+    return label === `need_${code}` ? code : label;
+  });
+  const banner =
+    snap.status === "error"
+      ? `<p class="warn" role="status">${e(t("error"))}</p>`
+      : `<p class="info" role="status">${e(needs.length ? t("missingFor", { list: listText(lang, needs) }) : t("missing"))} <span>${e(t("missingHint"))}</span></p>`;
+
+  // Supplier energy is its own line on the bill: known whenever its price is.
+  const supplier = period.categories?.supplier_energy ?? null;
+  const supplierLine =
+    supplier != null
+      ? `<div class="qty">${e(t("supplierEnergy"))} <span class="amount">${e(money(lang, supplier))}</span> ${e(t("exclVat"))}</div>`
+      : "";
+  const full = (billing.days || []).filter((d) => d.complete && d.kwh != null);
+  const perDay = full.length ? full.reduce((sum, d) => sum + d.kwh, 0) / full.length : null;
+  const avgFact = fact(t("averageDaily"), perDay != null ? `${kwh(perDay)} <small>kWh</small>` : "—", t("perDay"));
+  const coverageFact = fact(t("coverage"), `${numberFormatter(lang, 1)(period.coverage ?? 0)} <small>%</small>`);
+
+  let figures;
+  let extra = "";
+  let priceFact = "";
+  if (current) {
+    const projected = snap.forecast?.projected_kwh;
+    const through =
+      period.data_last && period.data_last < last
+        ? t("through", { date: formatDay(lang, period.data_last, { day: "numeric", month: "long" }) })
+        : "";
+    figures = `
+      <div class="sofar">
+        <div class="label">${e(t("soFar"))}</div>
+        <div class="value">${kwh(period.kwh)} <small>kWh</small></div>
+        ${supplierLine}
+        <div class="sub">${e(through)}</div>
+      </div>
+      ${
+        projected != null
+          ? `<div class="projected">
+        <div class="label">${e(t("projectedUse"))}</div>
+        <div class="value">${kwh(projected)} <small>kWh</small></div>
+        <div class="sub"><span class="pill">${e(t("estimate"))}</span></div>
+      </div>`
+          : ""
+      }`;
+    if (projected) {
+      const share = Math.min(100, Math.max(0, (period.kwh / projected) * 100));
+      extra = `<div class="meter" role="img" aria-label="${e(t("ofProjectedUse", { pct: `${numberFormatter(lang, 0)(share)} %` }))}"><span style="width:${share.toFixed(1)}%"></span></div>`;
+    }
+    const prices = billing.current_prices || {};
+    const rate = prices.supplier_incl_vat ?? prices.supplier_excl_vat;
+    if (rate != null) {
+      const sub = [prices.supplier_period?.toUpperCase(), t(prices.supplier_incl_vat != null ? "inclVat" : "exclVat")];
+      priceFact = fact(t("supplierPrice"), `${price(rate)} <small>€/kWh</small>`, sub.filter(Boolean).join(" · "));
+    }
+  } else {
+    const actual = period.kind === "month" ? (billing.actual_bills?.[first.slice(0, 7)] ?? null) : null;
+    let right = "";
+    if (actual != null)
+      right = `<div class="projected">
+        <div class="label">${e(t("yourBill"))}</div>
+        <div class="value actual">${e(money(lang, actual))}</div>
+        ${period.kwh ? `<div class="sub">${e(t("onYourBill", { price: price(actual / period.kwh) }))}</div>` : ""}
+      </div>`;
+    else if (supplier != null)
+      right = `<div class="projected">
+        <div class="label">${e(t("supplierEnergy"))}</div>
+        <div class="value">${e(money(lang, supplier))}</div>
+        <div class="sub">${e(t("exclVat"))}</div>
+      </div>`;
+    figures = `
+      <div class="sofar">
+        <div class="label">${e(t("consumption"))}</div>
+        <div class="value">${kwh(period.kwh)} <small>kWh</small></div>
+        ${actual != null ? supplierLine : ""}
+        <div class="sub">${e(t("daysComplete", { n: period.complete_days ?? 0, total: period.days ?? 0 }))}</div>
+      </div>
+      ${right}`;
+    if (supplier != null && period.kwh)
+      priceFact = fact(t("supplierPrice"), `${price(supplier / period.kwh)} <small>€/kWh</small>`, t("monthAverage"));
+  }
+  const facts = [avgFact, priceFact, coverageFact].filter(Boolean).join("");
+  return layout({ lang, t, banner, figures, extra, bars, facts, kwhMode: true });
 }
 
 const CHEVRON_LEFT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.41 16.58 10.83 12l4.58-4.59L14 6l-6 6 6 6z"/></svg>';
@@ -562,7 +735,7 @@ class MojElektroPlusCard extends HTMLElement {
     if (!tip || !plot) return;
     root.querySelector(".col.active")?.classList.remove("active");
     const bar = i == null ? null : this._bars[i];
-    const text = dayText(this._lang, cardStrings(this._lang), bar);
+    const text = dayText(this._lang, cardStrings(this._lang), bar, byKwh(this._billing));
     this._active = text ? i : null;
     if (!text) {
       tip.hidden = true;

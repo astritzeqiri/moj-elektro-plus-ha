@@ -134,14 +134,73 @@ describe("this month card", () => {
     expect(root.textContent).not.toContain("0.00 €");
   });
 
-  it("shows missing prices as unknown", async () => {
+  it("leads with kWh when prices are missing and names what is needed", async () => {
     const result = billing();
-    result.period = { ...result.period, total: null, effective_price: null, missing: ["contributions"] };
+    result.period = {
+      ...result.period,
+      total: null,
+      effective_price: null,
+      coverage: 100,
+      missing: ["contracted_power", "network_tariff"],
+      categories: { supplier_energy: 25.27, network_energy: null },
+    };
     result.snapshot.forecast.bill.total = null;
+    result.days = result.days.map((d) => ({ ...d, variable_incl_vat: null }));
+    result.current_prices = { block: 2, supplier_kind: "et", supplier_excl_vat: 0.119, supplier_incl_vat: 0.14518 };
     const { root } = await mount({ result });
-    expect(root.textContent).toContain("Some prices are missing");
-    expect(root.textContent).not.toContain("0.00 €");
-    expect(root.querySelector(".meter")).toBeNull();
+    const text = root.textContent;
+    expect(root.querySelector(".info").textContent).toContain("Totals need your contracted power and the network tariff.");
+    expect(root.querySelector(".warn")).toBeNull();
+    expect([...root.querySelectorAll(".figures .value")].map((v) => v.textContent.trim())).toEqual([
+      "212.4 kWh",
+      "1,262.3 kWh",
+    ]);
+    expect(text).toContain("Supplier energy 25.27 € excl. VAT");
+    expect(text).toContain("Projected use");
+    expect(text).toContain("0.1452 €/kWh");
+    expect(text).toContain("39.6 kWh"); // average of the two complete days
+    expect(text).not.toContain("0.00 €");
+    expect(text).not.toContain("—");
+    expect(root.querySelector(".meter span").style.width).toBe("16.8%");
+    // Bars show kWh: both days have a bar, none is a "not priced" gap.
+    expect(root.querySelectorAll(".col .bar.gap")).toHaveLength(0);
+    expect(root.querySelector(".plot").getAttribute("aria-label")).toBe("Daily consumption");
+    expect(dayText("en", cardStrings("en"), { date: first, value: null, kwh: 38.2 }, true)).toBe("Tue 1 Dec: 38.2 kWh");
+  });
+
+  it("shows your bill next to the kWh for an unpriced past month", () => {
+    const t = cardStrings("en");
+    const html = renderCardBody({
+      lang: "en",
+      t,
+      meter: METER,
+      billing: billing({
+        current: false,
+        period: {
+          kind: "month",
+          first: "2026-11-01",
+          last: "2026-11-30",
+          data_last: "2026-11-30",
+          total: null,
+          kwh: 880.5,
+          days: 30,
+          complete_days: 30,
+          coverage: 100,
+          missing: ["network_tariff"],
+          categories: { supplier_energy: 104.78 },
+        },
+        days: [{ date: "2026-11-18", variable_incl_vat: null, kwh: 23.8, complete: true }],
+        actual_bills: { "2026-11": 120 },
+      }),
+    });
+    const div = document.createElement("div");
+    div.innerHTML = html;
+    expect(div.querySelector(".value.actual").textContent).toBe("120.00 €");
+    expect(div.textContent).toContain("0.1363 €/kWh on your bill");
+    expect(div.textContent).toContain("880.5 kWh");
+    expect(div.textContent).toContain("0.1190 €/kWh");
+    expect(div.textContent).toContain("month average, excl. VAT");
+    expect(div.textContent).not.toContain("—");
   });
 
   it("says when there is no meter", async () => {
