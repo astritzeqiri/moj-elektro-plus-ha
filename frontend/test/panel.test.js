@@ -112,6 +112,14 @@ async function mount(opts) {
   return { el, root: el.shadowRoot, ...ctx };
 }
 
+/** Mount and switch to the latest day, the 15-minute view. */
+async function mountDay(opts) {
+  const ctx = await mount(opts);
+  ctx.root.querySelector('[data-preset="latest"]').click();
+  for (let i = 0; i < 3; i++) await flush();
+  return ctx;
+}
+
 beforeEach(() => {
   try {
     localStorage.clear();
@@ -123,10 +131,31 @@ afterEach(() => {
 });
 
 describe("panel loading", () => {
-  it("shows the latest available day first, not an empty today", async () => {
+  it("opens on this month, up to the latest data", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-04-10T10:00:00Z"));
     const { root, calls } = await mount();
     const data = calls.filter((c) => c.type === "mojelektro_plus/data");
-    expect(data[0]).toMatchObject({ entry_id: "a", start: "2026-04-09", end: "2026-04-09" });
+    expect(data).toHaveLength(1);
+    expect(data[0]).toMatchObject({ entry_id: "a", start: "2026-04-01", end: "2026-04-09" });
+    expect(root.querySelector('[data-preset="thisMonth"]').getAttribute("aria-pressed")).toBe("true");
+    expect(root.textContent).toContain("Daily totals");
+    expect(root.querySelector("#chart-hint").textContent).toContain("Click a day");
+  });
+
+  it("opens on the previous month while nothing of this month is published", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-04-01T10:00:00Z"));
+    const { root, calls } = await mount({ meters: [meter("a", "House", { latest_day: "2026-03-31" })] });
+    const data = calls.filter((c) => c.type === "mojelektro_plus/data");
+    expect(data[0]).toMatchObject({ start: "2026-03-01", end: "2026-03-31" });
+    expect(root.querySelector('[data-preset="prevMonth"]').getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("shows a single day's 15-minute values", async () => {
+    const { root, calls } = await mountDay();
+    const data = calls.filter((c) => c.type === "mojelektro_plus/data");
+    expect(data.at(-1)).toMatchObject({ entry_id: "a", start: "2026-04-09", end: "2026-04-09" });
     expect(root.textContent).toContain("Delayed data");
     expect(root.textContent).toContain("15-minute values");
     expect(root.querySelectorAll("svg rect.bar.import").length).toBe(95);
@@ -282,7 +311,7 @@ describe("interaction", () => {
   });
 
   it("supports keyboard navigation of the chart", async () => {
-    const { root } = await mount();
+    const { root } = await mountDay();
     const chart = root.querySelector("#chart");
     chart.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
     expect(root.querySelector("#tooltip").textContent).toMatch(/Imported/);
@@ -294,7 +323,7 @@ describe("interaction", () => {
   });
 
   it("toggles power mode and the accessible table", async () => {
-    const { root } = await mount();
+    const { root } = await mountDay();
     root.querySelector('[data-mode="power"]').click();
     expect(root.querySelector('[data-mode="power"]').getAttribute("aria-pressed")).toBe("true");
     root.querySelector("[data-action=table]").click();
@@ -314,7 +343,7 @@ describe("interaction", () => {
   });
 
   it("re-downloads the selected range", async () => {
-    const { root, calls } = await mount();
+    const { root, calls } = await mountDay();
     root.querySelector("[data-action=refresh-range]").click();
     await flush();
     expect(calls.find((c) => c.type.endsWith("/refresh"))).toMatchObject({
@@ -326,7 +355,7 @@ describe("interaction", () => {
   it("exports CSV for the current range", async () => {
     globalThis.URL.createObjectURL = vi.fn(() => "blob:x");
     globalThis.URL.revokeObjectURL = vi.fn();
-    const { root, calls } = await mount();
+    const { root, calls } = await mountDay();
     root.querySelector("[data-action=csv]").click();
     await flush();
     expect(calls.find((c) => c.type.endsWith("/csv"))).toMatchObject({
@@ -368,9 +397,118 @@ describe("interaction", () => {
   });
 });
 
+describe("day dialog", () => {
+  const clickBar = (root, i) =>
+    root.querySelector(`#chart svg rect.hit[data-i='${i}']`).dispatchEvent(new Event("click", { bubbles: true }));
+  const dialogEl = () => document.querySelector("mojelektro-plus-day-dialog");
+  const dlg = () => dialogEl()?.shadowRoot;
+
+  async function openDay() {
+    const ctx = await mount();
+    ctx.root.querySelector('[data-preset="last30"]').click();
+    await flush();
+    clickBar(ctx.root, 4);
+    for (let i = 0; i < 3; i++) await flush();
+    return ctx;
+  }
+
+  it("opens a day's 15-minute values from a daily bar", async () => {
+    const { root, calls } = await openDay();
+    const last = calls.filter((c) => c.type.endsWith("/data")).at(-1);
+    expect(last).toMatchObject({ entry_id: "a", start: "2026-03-05", end: "2026-03-05" });
+    const d = dlg();
+    expect(d.querySelector("dialog").hasAttribute("open")).toBe(true);
+    expect(d.querySelector("#title").textContent).toContain("5 March 2026");
+    expect(d.querySelectorAll("#chart rect.bar.import").length).toBe(95);
+    expect(d.textContent).toContain("12.34");
+    // The page behind stays on the period it showed.
+    expect(root.querySelector('[data-preset="last30"]').getAttribute("aria-pressed")).toBe("true");
+    expect(root.querySelector("#chart rect.bar.import")).not.toBeNull();
+    // Billing is off for this meter: no cost is asked for.
+    expect(calls.some((c) => c.type.endsWith("/billing"))).toBe(false);
+  });
+
+  it("hovers, switches to power and steps between days", async () => {
+    const { calls } = await openDay();
+    dlg().querySelector("rect.hit[data-i='3']").dispatchEvent(new Event("pointermove", { bubbles: true }));
+    expect(dlg().querySelector("#tooltip").textContent).toContain("Missing");
+    dlg().querySelector('[data-action="mode"][data-mode="power"]').click();
+    expect(dlg().querySelector('[data-mode="power"]').getAttribute("aria-pressed")).toBe("true");
+    dlg().querySelector('[data-action="step"][data-dir="1"]').click();
+    for (let i = 0; i < 3; i++) await flush();
+    expect(calls.filter((c) => c.type.endsWith("/data")).at(-1)).toMatchObject({ start: "2026-03-06", end: "2026-03-06" });
+    expect(dlg().querySelector("#title").textContent).toContain("6 March 2026");
+  });
+
+  it("does not step past the latest data", async () => {
+    const { el } = await mount();
+    el._openDay("2026-04-09");
+    for (let i = 0; i < 3; i++) await flush();
+    expect(dlg().querySelector('[data-action="step"][data-dir="1"]').disabled).toBe(true);
+    expect(dlg().querySelector('[data-action="step"][data-dir="-1"]').disabled).toBe(false);
+  });
+
+  it("closes with the button or a click outside, and goes when the page goes", async () => {
+    const { root, el } = await openDay();
+    dlg().querySelector('[data-action="close"]').click();
+    expect(dialogEl()).toBeNull();
+
+    clickBar(root, 2);
+    for (let i = 0; i < 3; i++) await flush();
+    dlg().querySelector(".inner").click();
+    expect(dialogEl()).not.toBeNull();
+    dlg().querySelector("dialog").click();
+    expect(dialogEl()).toBeNull();
+
+    clickBar(root, 2);
+    for (let i = 0; i < 3; i++) await flush();
+    el.remove();
+    expect(dialogEl()).toBeNull();
+  });
+
+  it("opens the highlighted day with the keyboard", async () => {
+    const { root } = await mount();
+    root.querySelector('[data-preset="last7"]').click();
+    await flush();
+    root.querySelector("#chart").dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    root.querySelector("#chart").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    for (let i = 0; i < 3; i++) await flush();
+    expect(dlg().querySelector("#title").textContent).toContain("1 March 2026");
+  });
+
+  it("opens a month from a monthly bar", async () => {
+    const { root, calls } = await mount();
+    root.querySelector('[data-preset="last12"]').click();
+    await flush();
+    expect(root.querySelector("#chart-hint").textContent).toContain("Click a month");
+    clickBar(root, 0);
+    await flush();
+    const last = calls.filter((c) => c.type.endsWith("/data")).at(-1);
+    expect(last.start).toMatch(/-01$/);
+    expect(last.start.slice(0, 7)).toBe(last.end.slice(0, 7));
+    expect(dialogEl()).toBeNull();
+  });
+
+  it("keeps the dialog when the day fails to load and offers a retry", async () => {
+    const fail = {};
+    const { root, calls } = await mount({ fail });
+    root.querySelector('[data-preset="last30"]').click();
+    await flush();
+    fail.data = "boom";
+    clickBar(root, 1);
+    for (let i = 0; i < 3; i++) await flush();
+    expect(dlg().querySelector("[role=alert]").textContent).toContain("boom");
+    delete fail.data;
+    dlg().querySelector('[data-action="retry"]').click();
+    for (let i = 0; i < 3; i++) await flush();
+    expect(dlg().querySelector("#chart rect.bar")).not.toBeNull();
+    expect(calls.filter((c) => c.type.endsWith("/data")).at(-1)).toMatchObject({ start: "2026-03-02" });
+  });
+});
+
 describe("period stepping", () => {
   it("steps day by day and never past the latest data", async () => {
-    const { root, calls } = await mount();
+    const { root, calls } = await mountDay();
     expect(root.querySelector("#period-heading").textContent).toContain("2026");
     const next = root.querySelector('[data-action=step][data-dir="1"]');
     expect(next.disabled).toBe(true);

@@ -193,6 +193,7 @@ async function mount(opts) {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   document.body.innerHTML = "";
 });
 
@@ -205,9 +206,12 @@ describe("billing section", () => {
   });
 
   it("shows month to date and the projected bill for the current month", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-04-10T10:00:00Z"));
     const { root, calls } = await mount();
+    const shown = calls.find((c) => c.type.endsWith("/data"));
     const call = calls.find((c) => c.type.endsWith("/billing"));
-    expect(call).toMatchObject({ entry_id: "a", start: "2026-04-09", end: "2026-04-09" });
+    expect(call).toMatchObject({ entry_id: "a", start: shown.start, end: shown.end });
     const section = root.querySelector(".billing");
     expect(section.querySelector(".bill-title").textContent).toContain("April 2026 so far");
     expect(section.textContent).toContain("Projected bill for April 2026");
@@ -279,6 +283,8 @@ describe("billing section", () => {
 
   it("toggles the daily chart between kWh and euros", async () => {
     const { root } = await mount();
+    root.querySelector('[data-preset="latest"]').click();
+    for (let i = 0; i < 4; i++) await flush();
     // Single day: 15-minute chart, no euro toggle.
     expect(root.querySelector('[data-action="measure"]')).toBeNull();
     root.querySelector('[data-preset="last7"]').click();
@@ -293,6 +299,18 @@ describe("billing section", () => {
     expect(root.querySelector("#tooltip").textContent).toContain("not priced");
     root.querySelector("svg rect.hit[data-i='0']").dispatchEvent(new Event("pointermove", { bubbles: true }));
     expect(root.querySelector("#tooltip").textContent).toContain("1.74 €");
+  });
+
+  it("shows the day's energy cost in the day dialog", async () => {
+    const { root } = await mount();
+    root.querySelector('[data-preset="last7"]').click();
+    for (let i = 0; i < 4; i++) await flush();
+    root.querySelector("#chart svg rect.hit[data-i='0']").dispatchEvent(new Event("click", { bubbles: true }));
+    for (let i = 0; i < 4; i++) await flush();
+    const modal = document.querySelector("mojelektro-plus-day-dialog").shadowRoot;
+    expect(modal.querySelector("#title").textContent).toContain("1 April 2026");
+    expect(modal.textContent).toContain("1.74 €");
+    expect(modal.textContent).toContain("incl. VAT");
   });
 
   it("explains missing tariffs instead of showing zero", async () => {

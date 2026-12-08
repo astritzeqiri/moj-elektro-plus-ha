@@ -189,6 +189,12 @@ const en = {
   at: "at",
   previousPeriod: "Previous period",
   nextPeriod: "Next period",
+  previousDay: "Previous day",
+  nextDay: "Next day",
+  close: "Close",
+  dayHint: "Click a day to see its 15-minute values.",
+  monthHint: "Click a month to open it.",
+  dayCostHint: "Energy-dependent, incl. VAT",
   readings: "{present} of {expected} readings",
 };
 
@@ -381,6 +387,12 @@ const sl = {
   at: "ob",
   previousPeriod: "Prejšnje obdobje",
   nextPeriod: "Naslednje obdobje",
+  previousDay: "Prejšnji dan",
+  nextDay: "Naslednji dan",
+  close: "Zapri",
+  dayHint: "Kliknite dan za prikaz 15-minutnih vrednosti.",
+  monthHint: "Kliknite mesec, da ga odprete.",
+  dayCostHint: "Od porabe odvisno, z DDV",
   readings: "{present} od {expected} meritev",
 };
 

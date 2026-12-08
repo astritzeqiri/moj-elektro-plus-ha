@@ -4,12 +4,14 @@
 
 import { costPoints, parseAmount, renderBilling } from "./billing.js";
 import { renderChart } from "./chart.js";
+import { DAY_DIALOG_TAG } from "./day-dialog.js";
 import {
   PRESETS,
   addDays,
   addMonths,
   isValidDate,
   ljubljanaToday,
+  monthStart,
   presetRange,
   spanDays,
   stepRange,
@@ -67,7 +69,7 @@ export class MojElektroPanel extends HTMLElement {
       status: "loading", // loading | ready | error | empty
       meters: [],
       entryId: null,
-      preset: "latest",
+      preset: "thisMonth",
       start: null,
       end: null,
       data: null,
@@ -152,6 +154,7 @@ export class MojElektroPanel extends HTMLElement {
 
   disconnectedCallback() {
     this._resize?.disconnect();
+    this._dayDialog?.close();
     this._unsubscribe();
     clearTimeout(this._debounce);
     clearTimeout(this._subRetry);
@@ -227,7 +230,7 @@ export class MojElektroPanel extends HTMLElement {
       }
       s.status = "ready";
       if (initial) {
-        this._applyPreset("latest");
+        this._applyPreset(this._defaultPreset());
         return;
       }
       this._render();
@@ -247,6 +250,15 @@ export class MojElektroPanel extends HTMLElement {
 
   get _meter() {
     return this._state.meters.find((m) => m.entry_id === this._state.entryId) || null;
+  }
+
+  /**
+   * The page opens on this month. On the first days of a month nothing of it
+   * is published yet, so it opens on the previous month instead.
+   */
+  _defaultPreset() {
+    const latest = this._meter?.latest_day;
+    return latest && latest < monthStart(ljubljanaToday()) ? "prevMonth" : "thisMonth";
   }
 
   _applyPreset(preset) {
@@ -376,17 +388,15 @@ export class MojElektroPanel extends HTMLElement {
   // ----------------------------------------------------------------- events
 
   _onClick(ev) {
+    const s = this._state;
     const target = ev.target.closest("[data-action]");
     if (!target) {
       const bar = ev.target.closest("[data-i]");
-      if (bar) {
-        this._state.active = Number(bar.dataset.i);
-        this._renderChartOnly();
-      }
+      if (!bar) return;
+      this._drill(Number(bar.dataset.i));
       return;
     }
     const action = target.dataset.action;
-    const s = this._state;
     if (action === "preset") this._applyPreset(target.dataset.preset);
     else if (action === "step") this._step(Number(target.dataset.dir));
     else if (action === "custom") {
@@ -490,21 +500,33 @@ export class MojElektroPanel extends HTMLElement {
       storeMeter(ev.target.value);
       this._state.data = null;
       this._state.billing = null;
-      this._applyPreset(this._state.preset === "custom" ? "latest" : this._state.preset);
+      this._dayDialog?.close();
+      this._applyPreset(this._state.preset === "custom" ? this._defaultPreset() : this._state.preset);
     }
   }
 
+  /** New highlighted index for an arrow/Home/End key, or undefined for other keys. */
+  _chartKey(key, current, n) {
+    const i = current ?? -1;
+    if (key === "ArrowRight") return Math.min(n - 1, i + 1);
+    if (key === "ArrowLeft") return Math.max(0, i < 0 ? n - 1 : i - 1);
+    if (key === "Home") return 0;
+    if (key === "End") return n - 1;
+    return undefined;
+  }
+
   _onKey(ev) {
+    const s = this._state;
     if (ev.target.id === "chart") {
-      const s = this._state;
       const n = s.data?.points?.length || 0;
       if (!n) return;
-      let i = s.active ?? -1;
-      if (ev.key === "ArrowRight") i = Math.min(n - 1, i + 1);
-      else if (ev.key === "ArrowLeft") i = Math.max(0, i < 0 ? n - 1 : i - 1);
-      else if (ev.key === "Home") i = 0;
-      else if (ev.key === "End") i = n - 1;
-      else return;
+      if ((ev.key === "Enter" || ev.key === " ") && s.active != null && this._drillable) {
+        ev.preventDefault();
+        this._drill(s.active);
+        return;
+      }
+      const i = this._chartKey(ev.key, s.active, n);
+      if (i === undefined) return;
       ev.preventDefault();
       s.active = i;
       this._renderChartOnly();
@@ -525,6 +547,36 @@ export class MojElektroPanel extends HTMLElement {
       this._state.active = i;
       this._renderChartOnly();
     }
+  }
+
+  /** Daily and monthly bars open what they sum up; 15-minute bars only highlight. */
+  get _drillable() {
+    const res = this._state.data?.resolution;
+    return res === "day" || res === "month";
+  }
+
+  _drill(i) {
+    const s = this._state;
+    const p = s.data?.points?.[i];
+    if (!p) return;
+    if (s.data.resolution === "day") this._openDay(p.start);
+    else if (s.data.resolution === "month") this._showMonth(p.start.slice(0, 7));
+    else {
+      s.active = i;
+      this._renderChartOnly();
+    }
+  }
+
+  /** Open one day's 15-minute values in a dialog over the page. */
+  _openDay(date) {
+    this._dayDialog?.close();
+    const dialog = document.createElement(DAY_DIALOG_TAG);
+    dialog.addEventListener("closed", () => {
+      if (this._dayDialog === dialog) this._dayDialog = null;
+      this.shadowRoot.getElementById("chart")?.focus();
+    });
+    this._dayDialog = dialog;
+    dialog.open({ hass: this._hass, meter: this._meter, date, narrow: this._narrow });
   }
 
   _applyCustom() {
@@ -826,6 +878,7 @@ export class MojElektroPanel extends HTMLElement {
       ? `<div class="state">${e(meter?.backfill?.state === "running" || meter?.job ? t("noDataBackfill") : t("noData"))}</div>`
       : "";
     const showExport = d.points.some((p) => p.export > 0);
+    const hint = hasAny && this._drillable ? t(d.resolution === "day" ? "dayHint" : "monthHint") : "";
     return `
       ${error}
       <section class="summary ${s.dataLoading ? "loading" : ""}" aria-live="polite" aria-labelledby="period-heading">
@@ -872,7 +925,7 @@ export class MojElektroPanel extends HTMLElement {
         </div>
         ${empty}
         <div id="chart-wrap" class="chart-wrap">
-          <div id="chart" tabindex="0" role="group" aria-roledescription="chart" aria-label="${e(chartTitle)}">${hasAny ? this._chartSvg() : ""}</div>
+          <div id="chart" class="${this._drillable ? "drill" : ""}" tabindex="0" role="group" aria-roledescription="chart" aria-label="${e(chartTitle)}" ${hint ? 'aria-describedby="chart-hint"' : ""}>${hasAny ? this._chartSvg() : ""}</div>
           <div id="tooltip" class="tooltip" aria-live="polite">${hasAny ? this._tooltip() : ""}</div>
         </div>
         <div class="legend">
@@ -880,6 +933,7 @@ export class MojElektroPanel extends HTMLElement {
           ${showExport ? `<span><i class="sw export"></i>${e(t("exported"))}</span>` : ""}
           <span><i class="sw flagged"></i>${e(t("flaggedLegend"))}</span>
           <span><i class="sw missing"></i>${e(t("missing"))}</span>
+          ${hint ? `<span class="hint" id="chart-hint">${e(hint)}</span>` : ""}
         </div>
         ${s.showTable ? this._table() : ""}
       </section>`;
@@ -925,7 +979,8 @@ export class MojElektroPanel extends HTMLElement {
   _tooltip() {
     const t = this._t;
     const s = this._state;
-    const p = s.data?.points?.[s.active];
+    const data = s.data;
+    const p = data?.points?.[s.active];
     if (!p) return "";
     if (this._showCost) {
       const cost = this._chartPoints()[s.active]?.import;
@@ -935,17 +990,17 @@ export class MojElektroPanel extends HTMLElement {
       }`;
     }
     const fmt = this._fmt(3);
-    const unitPower = s.data.resolution === "interval" && s.mode === "power";
+    const unitPower = data.resolution === "interval" && s.mode === "power";
     const val = (v) =>
       v == null ? e(t("missing")) : `${fmt(unitPower ? v * 4 : v)} ${unitPower ? t("kw") : t("kwh")}`;
     const when =
-      s.data.resolution === "interval"
+      data.resolution === "interval"
         ? `${formatDateTime(this._lang, p.start)} – ${formatTime(this._lang, p.end)}`
-        : s.data.resolution === "month"
+        : data.resolution === "month"
           ? formatMonth(this._lang, p.start)
           : formatDay(this._lang, p.start, { dateStyle: "full" });
     const quality =
-      s.data.resolution === "interval"
+      data.resolution === "interval"
         ? (p.import_q || []).map((q) => s.meters.find((m) => m.entry_id === s.entryId)?.qualities?.[q] || q).join(", ")
         : p.expected
           ? `${this._fmt(1)(p.coverage)} % ${t("coverage").toLowerCase()}${p.flagged ? `, ${t("flagged", { n: p.flagged })}` : ""}`

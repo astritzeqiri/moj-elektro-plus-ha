@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+
+- The Moj Elektro page now opens on **this month** instead of the latest day (or on last month on the 1st, before the new month has any data).
+- Click a day bar, on the page or on the dashboard card, to open that **day in a dialog**: its kWh with coverage, peak power, a 15-minute chart (energy or average power), the day's energy cost when billing is on, and arrows to step to the previous or next day. Escape or a click outside closes it. Clicking a month bar opens that month. With the keyboard, Enter on a highlighted bar does the same.
+
 ## 0.5.0
 
 - Record the amount of your **actual bill** for a month on the Moj Elektro page (administrators). The bill shows it next to the calculated total with the difference, the History tab adds a *Your bill* column, and the dashboard card shows it for past months. Your bill has its own colour, and the difference is red when you paid more than calculated and green when you paid less or the same. See [Record what you actually paid](docs/billing-setup.md#record-what-you-actually-paid).

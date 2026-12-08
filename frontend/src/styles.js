@@ -147,6 +147,9 @@ svg .hit { fill: transparent; }
 .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
 .sw.import { background: var(--me-import); } .sw.export { background: var(--me-export); }
 .sw.flagged { background: var(--me-flagged); } .sw.missing { background: var(--me-missing); }
+.legend .hint { margin-left: auto; }
+#chart.drill .hit { cursor: pointer; }
+
 .table-wrap { max-height: 420px; overflow: auto; margin-top: 12px; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--me-line); }
@@ -274,6 +277,7 @@ button.link:hover { text-decoration: underline; text-underline-offset: 3px; }
   .presets .chip { flex: none; }
   .custom-fields .field { flex: 1 1 130px; }
   .actions { margin-left: 0; }
+  .legend .hint { margin-left: 0; flex-basis: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { .loading { transition: none; } }
 `;

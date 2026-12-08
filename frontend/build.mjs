@@ -16,6 +16,8 @@ const check = process.argv.includes("--check");
 const bundles = [
   { entry: "src/panel.js", file: "mojelektro-panel.js", banner: "Moj Elektro Plus panel" },
   { entry: "src/card.js", file: "mojelektro-card.js", banner: "Moj Elektro Plus dashboard card" },
+  // Loaded by the card only when a day is opened; the panel bundles it itself.
+  { entry: "src/day-dialog.js", file: "mojelektro-day.js", banner: "Moj Elektro Plus day dialog" },
 ];
 
 let stale = false;

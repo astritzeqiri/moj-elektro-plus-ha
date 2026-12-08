@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cardStrings, dailyBars, dayText, renderCardBody } from "../src/card.js";
+// The card loads the dialog from next to its bundle; in tests it is already defined.
+import "../src/day-dialog.js";
 
 const TOKEN = "never-visible-token";
 // The card asks for the current Ljubljana month: pin the clock.
@@ -200,6 +202,33 @@ describe("daily bars", () => {
     expect(tip.textContent).toContain("1 Dec");
     plot.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(tip.hidden).toBe(true);
+  });
+
+  it("opens a day's 15-minute values when a bar is clicked", async () => {
+    const { root, hass, calls } = await mount();
+    const billingOf = hass.callWS.getMockImplementation();
+    hass.callWS.mockImplementation(async (msg) => {
+      if (!msg.type.endsWith("/data")) return billingOf(msg);
+      calls.push(msg);
+      return {
+        start: msg.start,
+        end: msg.end,
+        resolution: "interval",
+        export_status: "not_provided",
+        summary: { import: { total: 38.2, present: 96, expected: 96, coverage: 100, complete: true, flagged: 0 }, peak: null },
+        points: [{ start: "2026-11-30T23:00:00Z", end: "2026-11-30T23:15:00Z", import: 0.4, import_q: [] }],
+      };
+    });
+    root.querySelector('.col[data-i="0"] .bar').dispatchEvent(new Event("click", { bubbles: true }));
+    for (let i = 0; i < 5; i++) await flush();
+    expect(calls.find((c) => c.type.endsWith("/data"))).toMatchObject({ entry_id: "a", start: first, end: first });
+    const dialog = document.querySelector("mojelektro-plus-day-dialog").shadowRoot;
+    expect(dialog.querySelector("#title").textContent).toContain("1 December 2026");
+    expect(dialog.textContent).toContain("38.20");
+    // Billing is on: the day's energy cost comes with it.
+    expect(dialog.textContent).toContain("6.40 €");
+    dialog.querySelector('[data-action="close"]').click();
+    expect(document.querySelector("mojelektro-plus-day-dialog")).toBeNull();
   });
 
   it("has no tooltip for days without readings yet", () => {

@@ -11,6 +11,10 @@ const DOMAIN = "mojelektro_plus";
 const TAG = "mojelektro-plus-card";
 const PANEL_PATH = "/moj-elektro";
 const REFRESH_MS = 15 * 60 * 1000;
+// The day dialog is shared with the sidebar page and loaded only when a day
+// is opened, from next to this file (same cache key), so the card stays small.
+const DAY_DIALOG_TAG = "mojelektro-plus-day-dialog";
+const DAY_DIALOG_FILE = "mojelektro-day.js";
 
 const STRINGS = {
   en: {
@@ -161,7 +165,7 @@ ha-card, .card { display: block; height: 100%; padding: 16px; box-sizing: border
 .col .bar { display: block; width: 100%; max-height: calc(100% - 14px); border-radius: 2px 2px 0 0; background: var(--energy-grid-consumption-color, #488fc2); }
 .col .bar.gap { height: 6px; background: var(--disabled-text-color, #bdbdbd); }
 .col .bar.day { height: 2px; border-radius: 1px; background: var(--disabled-text-color, #bdbdbd); opacity: 0.35; }
-.col[data-i] { cursor: default; }
+.col[data-i] { cursor: pointer; }
 .col.active .bar { filter: brightness(1.25); box-shadow: 0 0 0 1px var(--primary-text-color); }
 /* kWh per day above each bar: only where the bars are wide enough to read. */
 .col .kwh {
@@ -442,6 +446,7 @@ class MojElektroPlusCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._dayDialog?.close();
     this._unsub?.();
     this._unsub = null;
   }
@@ -495,6 +500,32 @@ class MojElektroPlusCard extends HTMLElement {
       if (this._active == null) this._showDay(this._lastWithData());
     });
     plot.addEventListener("keydown", (ev) => this._onPlotKey(ev));
+    plot.addEventListener("click", (ev) => {
+      const col = ev.target.closest?.(".col[data-i]");
+      if (col) this._openDay(Number(col.dataset.i));
+    });
+  }
+
+  /** Open the day's 15-minute values in the shared dialog. */
+  async _openDay(i) {
+    const bar = this._bars[i];
+    if (!bar || bar.value === undefined || !this._meter) return;
+    try {
+      if (!customElements.get(DAY_DIALOG_TAG)) {
+        const here = new URL(import.meta.url);
+        await import(/* @vite-ignore */ new URL(`${DAY_DIALOG_FILE}${here.search}`, here).href);
+      }
+    } catch {
+      return; // Without the dialog the tooltip still shows the day.
+    }
+    this._dayDialog?.close();
+    const dialog = document.createElement(DAY_DIALOG_TAG);
+    dialog.addEventListener("closed", () => {
+      if (this._dayDialog === dialog) this._dayDialog = null;
+      this.shadowRoot.querySelector(".plot")?.focus();
+    });
+    this._dayDialog = dialog;
+    dialog.open({ hass: this._hass, meter: this._meter, date: bar.date, narrow: window.innerWidth < 720 });
   }
 
   _lastWithData() {
@@ -514,7 +545,11 @@ class MojElektroPlusCard extends HTMLElement {
     else if (ev.key === "Home") next = withData[0];
     else if (ev.key === "End") next = withData.at(-1);
     else if (ev.key === "Escape") next = null;
-    else return;
+    else if ((ev.key === "Enter" || ev.key === " ") && this._active != null) {
+      ev.preventDefault();
+      this._openDay(this._active);
+      return;
+    } else return;
     ev.preventDefault();
     this._showDay(next);
   }
