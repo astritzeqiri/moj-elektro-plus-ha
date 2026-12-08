@@ -127,16 +127,16 @@ With billing on, add the **Moj Elektro: this month** card to any dashboard (**Ed
 
 ## The Moj Elektro page
 
-Open **Moj Elektro** in the sidebar. It starts on the **latest day with data**, not on an empty "today".
+Open **Moj Elektro** in the sidebar. It opens on **this month** (on the 1st, before the new month has data, on last month).
 
-- **Meter and period** — pick a meter, then a preset (latest day, last 7 days, last 30 days, this month, previous month, last 12 months) or your own dates.
-- **Summary** — imported and exported kWh, the daily average (over complete days only), the peak 15-minute average demand and the coverage, with the number of flagged readings.
-- **Charts** — 15-minute energy or average power for up to 3 days, daily bars up to 92 days and monthly bars beyond. Missing data and flagged readings are marked. Use the arrow keys on the chart, or **Show table**, to read every value.
-- **Status** — latest measurement, last refresh, the delayed-data notice and the history download progress.
-- **Refresh** and **Re-download this period** (administrators) fetch new or corrected readings.
+- **Period** — the period's name with **‹ ›** arrows, how fresh the data is, and one switch for its length: **Day**, **Week**, **Month**, **Year** or **Custom** dates. The arrows step back and forward by that length.
+- **Header** — the meter picker (with more than one meter), **Refresh** (administrators) and **Export CSV**.
+- **At the top** — with billing on and prices complete, what the period costs: the cost so far and the projected bill for the current month (with how far the month has got), or a past month's bill next to your real one. Beside it the average per day, effective price, peak demand and export. Without prices it leads with the imported kWh, the readings and their coverage instead.
+- **Chart** — 15-minute energy or average power for up to 3 days, daily bars up to 92 days and monthly bars beyond. The current month keeps all its days, with the days to come as empty slots; weekends are shaded and a dashed line marks the average of complete days. Point at a bar to see it under the chart, and click it to open the day (or month). Use the arrow keys on the chart, or **Show table**, to read every value.
+- **Status** (bottom) — the delayed-data notice, latest measurement, last refresh, readings, the history download progress and **Re-download this period** (administrators).
 - **Export CSV** — UTC and Europe/Ljubljana timestamps, kWh and kW averages, and a status per interval: `ok`, `flagged` or `missing`, with the quality codes.
 
-- **Electricity costs** (when billing is on) — the bill for the period you pick: a past month shows that month's bill, the current month shows the cost so far and the projected bill, and any other range shows its cost with monthly fixed charges counted only for its days. Each shows every charge, the subtotal, VAT and total, next to consumption, price per kWh and coverage. There is also a € toggle on the daily and monthly charts, a daily cost table, your tariffs and a monthly history where selecting a month opens its bill. Every amount is calculated by Home Assistant, not in the browser. When your real bill arrives, administrators can enter its amount on that month's bill to compare it with the calculation.
+- **Electricity costs** (when billing is on) — below the chart, **how the bill adds up**: every charge, the subtotal, VAT and total (with a projected column for the current month). A past month shows that month's bill, and any other range its cost with monthly fixed charges counted only for its days. **Prices** and **Past bills** open in place; selecting a month in Past bills opens its bill. The € switch on the daily and monthly charts shows costs, and **Show table** then lists the daily costs. Every amount is calculated by Home Assistant, not in the browser. When your real bill arrives, administrators can enter its amount on that month's bill to compare it with the calculation.
 
 The page follows your Home Assistant theme and language (English or Slovenian) and works on phones.
 

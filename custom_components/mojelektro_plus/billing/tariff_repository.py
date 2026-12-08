@@ -4,16 +4,20 @@ Precedence: manual versions first (they are the user's overrides), then
 automatically retrieved versions, then the official dataset. Within one
 source the version that started most recently wins. A day with no covering
 version has no price: it is reported as missing, never filled with today's
-price or with zero.
+price or with zero. The one exception is automatic (Selectra) prices that
+could not be refreshed: the manager then carries the last successfully
+retrieved prices forward and the UI says from which day they are.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
+from ..const import INTERVAL_SECONDS
+from ..timeutil import LJUBLJANA, expected_intervals
 from .models import (
     CAT_CONTRIBUTION_KW,
     CAT_CONTRIBUTION_KWH,
@@ -55,7 +59,14 @@ class TariffSet:
     # Market (spot) prices for dynamic packages: interval end epoch → EUR/kWh
     # excluding VAT. Hourly prices are expanded to their four intervals.
     spot: dict[int, Decimal] = field(default_factory=dict)
+    # When automatic prices could not be refreshed, intervals after the last
+    # known market price reuse the prices of the latest full day, slot by
+    # slot (same local time of day). The UI names that day.
+    spot_carry_forward: bool = False
     _cache: dict[tuple[str, date], object] = field(default_factory=dict, repr=False)
+    _spot_template: tuple[int, date, dict[tuple[int, int], Decimal]] | None = field(
+        default=None, repr=False
+    )
 
     def _cached(self, kind: str, day: date, fn: Callable[[], object]):
         key = (kind, day)
@@ -76,7 +87,33 @@ class TariffSet:
         return self._cached("p", day, lambda: _pick(self.power, day))
 
     def spot_price(self, end_epoch: int) -> Decimal | None:
-        return self.spot.get(end_epoch)
+        price = self.spot.get(end_epoch)
+        if price is not None or not self.spot_carry_forward:
+            return price
+        template = self._spot_fallback()
+        if template is None or end_epoch <= template[0]:
+            # Gaps before the last known price stay missing.
+            return None
+        start = datetime.fromtimestamp(end_epoch - INTERVAL_SECONDS, LJUBLJANA)
+        return template[2].get((start.hour, start.minute))
+
+    @property
+    def spot_carried_from(self) -> date | None:
+        """The day whose market prices fill intervals after the last known one."""
+        template = self._spot_fallback() if self.spot_carry_forward else None
+        return template[1] if template else None
+
+    def _spot_fallback(self) -> tuple[int, date, dict[tuple[int, int], Decimal]] | None:
+        if self._spot_template is None and self.spot:
+            last = max(self.spot)
+            by_day: dict[date, dict[tuple[int, int], Decimal]] = {}
+            for end, price in self.spot.items():
+                start = datetime.fromtimestamp(end - INTERVAL_SECONDS, LJUBLJANA)
+                by_day.setdefault(start.date(), {})[(start.hour, start.minute)] = price
+            full = [d for d, slots in by_day.items() if len(slots) >= expected_intervals(d)]
+            day = max(full) if full else max(by_day)
+            self._spot_template = (last, day, by_day[day])
+        return self._spot_template
 
     @property
     def overrides_active(self) -> bool:

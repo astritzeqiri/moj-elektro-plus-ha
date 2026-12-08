@@ -9,6 +9,7 @@ stops consumption monitoring.
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 import hashlib
@@ -102,7 +103,9 @@ class BillingManager:
             None if self.enabled else BillingSnapshot(status=STATUS_DISABLED)
         )
         self.selectra_requests = 0
+        self.supplier_extended = False
         self.tariffs = self.build_tariffs()
+        self._built_on = local_today()
 
     # ------------------------------------------------------------ config
 
@@ -136,15 +139,27 @@ class BillingManager:
             bills[month] = {"total": round(total, 2), "updated": now.isoformat()}
         self.store.async_schedule_save()
 
+    def _selectra_versions(self) -> list:
+        return [
+            v
+            for raw in self.meta["selectra"].get("versions") or []
+            if (v := supplier_from_json(raw)) is not None
+        ]
+
     def build_tariffs(self) -> TariffSet:
         manual = ManualProvider(self.config)
         suppliers = manual.suppliers()
+        self.supplier_extended = False
         if self.source_mode == SOURCE_MODE_SELECTRA:
-            suppliers += [
-                v
-                for raw in self.meta["selectra"].get("versions") or []
-                if (v := supplier_from_json(raw)) is not None
-            ]
+            versions = self._selectra_versions()
+            latest = max(versions, key=lambda v: v.valid_from, default=None)
+            # The last retrieved prices ended and no newer ones could be
+            # retrieved (yet): keep using them, and say so (tariff_info).
+            if latest is not None and latest.valid_to and latest.valid_to < local_today():
+                versions = [v for v in versions if v is not latest]
+                versions.append(replace(latest, valid_to=None))
+                self.supplier_extended = True
+            suppliers += versions
         spot = {
             int(k): Decimal(v)
             for k, v in (self.meta["spot"].get("prices") or {}).items()
@@ -157,7 +172,34 @@ class BillingManager:
             contributions=manual.contributions(),
             power=manual.power(),
             spot=spot,
+            spot_carry_forward=True,
         )
+
+    def fallback_from(self, now: datetime | None = None) -> str | None:
+        """Day of the last successfully retrieved prices, when costs rely on them.
+
+        Set when the latest Selectra refresh failed (or the retrieved prices
+        have ended) and the last good prices are carried forward, or when
+        market prices of a dynamic package have not reached ``now`` and the
+        latest full day of market prices fills the gap.
+        """
+        now = now or datetime.now(UTC)
+        days: list[date] = []
+        if self.source_mode == SOURCE_MODE_SELECTRA:
+            selectra = self.meta["selectra"]
+            last = _ts(selectra.get("last_success"))
+            if last is not None and (selectra.get("last_error") or self.supplier_extended):
+                days.append(local_today(last))
+        supplier = self.tariffs.supplier_on(local_today(now))
+        if (
+            supplier is not None
+            and supplier.kind == KIND_DYNAMIC
+            and self.tariffs.spot
+            and max(self.tariffs.spot) < int(now.timestamp())
+            and (carried := self.tariffs.spot_carried_from) is not None
+        ):
+            days.append(carried)
+        return min(days).isoformat() if days else None
 
     def tariff_info(self) -> dict[str, Any]:
         today = local_today()
@@ -186,6 +228,8 @@ class BillingManager:
             if self.source_mode == SOURCE_MODE_SELECTRA
             else None,
             "stale": stale,
+            # Costs use the last successfully retrieved prices, from this day.
+            "fallback_from": self.fallback_from(),
             # Why market prices for a dynamic package are missing, if they are.
             "spot_error": self.meta["spot"].get("last_error")
             if any(v.kind == KIND_DYNAMIC for v in self.tariffs.suppliers)
@@ -250,6 +294,10 @@ class BillingManager:
             return self.snapshot
         async with self._lock:
             today = today or local_today()
+            if self._built_on != local_today():
+                # Retrieved prices may have ended overnight: carry them forward.
+                self.tariffs = self.build_tariffs()
+                self._built_on = local_today()
             register = self.store.registers[REGISTER_IMPORT]
             full = self._initial
             dirty = self._dirty_from
@@ -331,6 +379,10 @@ class BillingManager:
                 retry = max(retry, timedelta(seconds=float(state["retry_after"])))
             if now - last_attempt < retry:
                 return False
+        if self.supplier_extended:
+            # The retrieved prices have ended: ask for their successor daily
+            # instead of weekly (still one call a day at most).
+            return last_attempt is None or now - last_attempt >= SELECTRA_RETRY_AFTER_ERROR
         return last_success is None or now - last_success >= SELECTRA_MIN_INTERVAL
 
     def spot_due(self, now: datetime) -> bool:
@@ -363,6 +415,7 @@ class BillingManager:
         self.selectra_requests += client.request_count
         if changed:
             self.tariffs = self.build_tariffs()
+            self._built_on = local_today()
         return changed
 
     def _error_code(self, err: Exception) -> str:

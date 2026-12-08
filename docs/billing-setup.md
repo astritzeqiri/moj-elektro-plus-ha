@@ -110,11 +110,13 @@ When the questions are done, the setup saves and fetches the prices.
 
 ### 3d. Check the result
 
-On the Moj Elektro page, open **Electricity costs → Tariffs**:
+On the Moj Elektro page, open **Prices** below the chart (next to *How the bill adds up*):
 
 - **Price source** should say *Selectra (automatic)*.
 - **Prices last updated** should show today.
 - Compare the energy price and monthly fee with your bill. If your bill differs, e.g. Selectra shows an older monthly fee, switch **Supplier prices** back to **Entered manually** in step 1 and enter them as in step 2.
+
+If a later refresh fails (for example the free plan's monthly calls are used up, or Selectra is down), costs keep using the **last prices that were retrieved**, and the page and card say from which day. The same applies to market prices of a dynamic package: missing hours reuse the latest full day of market prices. Real prices replace them, and the cost statistic is rewritten, as soon as a refresh succeeds.
 
 ---
 
@@ -168,8 +170,8 @@ Skip this step unless the network prices on your bill differ from the bundled UR
 ## Step 7 — Check against your bill
 
 1. Open the **Moj Elektro** page in the sidebar.
-2. Pick **Previous month**, or use the arrows to go to the month of your bill.
-3. The **Electricity costs** card shows *Bill for <month>* with each charge, the subtotal, VAT and the total. Compare it line by line with your bill.
+2. Choose **Month** and use the **‹** arrow to go to the month of your bill.
+3. The top of the page shows *Bill for <month>*, and **How the bill adds up** below the chart lists each charge, the subtotal, VAT and the total. Compare it line by line with your bill.
 
 | If this differs | Check |
 | --- | --- |
@@ -185,7 +187,7 @@ Small differences of a cent or two come from rounding. Larger differences almost
 
 When the bill arrives, open that month's bill on the Moj Elektro page and choose **Add the amount from your bill**. Enter the total to pay, including VAT, e.g. `175.42` or `175,42`, then **Save** (or press Enter).
 
-The bill then shows **Your bill**, in its own colour with a bar on the left, next to the calculated total. Below it is the difference, in red when you paid more than calculated and in green when you paid less or the same, e.g. *+0.68 € (+0.4 %) vs calculated*. The **History** tab lists it for every month, and the dashboard card shows it for past months. Use **Edit** to correct it, or **Remove** to delete it.
+The bill then shows **Your bill**, in its own colour with a bar on the left, next to the calculated total. Below it is the difference, in red when you paid more than calculated and in green when you paid less or the same, e.g. *+0.68 € (+0.4 %) vs calculated*. **Past bills** lists it for every month, and the dashboard card shows it for past months. Use **Edit** to correct it, or **Remove** to delete it.
 
 - Only administrators can enter or change amounts. Everyone can see them.
 - It can be entered for this month or earlier months, but the comparison only appears once the month is complete.

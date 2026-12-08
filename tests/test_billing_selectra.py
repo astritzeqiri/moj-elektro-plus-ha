@@ -37,6 +37,7 @@ from custom_components.mojelektro_plus.billing.providers.selectra import (
     question_options,
 )
 from custom_components.mojelektro_plus.const import CONF_BILLING, CONF_SELECTRA_TOKEN
+from custom_components.mojelektro_plus.timeutil import local_today
 
 from .billing_helpers import PETROL_CONFIG
 from .conftest import make_entry
@@ -287,6 +288,7 @@ async def test_automatic_prices_are_fetched_cached_and_reused(hass, fake_api, ai
     assert supplier.source == SOURCE_SELECTRA and supplier.rates["et"] == Decimal("0.11795")
     stored = billing.meta["selectra"]
     assert stored["last_error"] is None and len(stored["versions"]) == 1
+    assert billing.tariff_info()["fallback_from"] is None
 
     # A second refresh the same day does not call Selectra again.
     await entry.runtime_data.async_refresh()
@@ -309,6 +311,9 @@ async def test_outage_keeps_cached_prices(hass, fake_api, aioclient_mock, freeze
     # Cached prices still price the data; the status is not an error.
     assert billing.tariffs.supplier_on(date(2026, 4, 9)).rates["et"] == Decimal("0.11795")
     assert billing.snapshot.status == "ok"
+    # The UI is told which day's prices are used.
+    first_success = datetime.fromisoformat(billing.meta["selectra"]["last_success"])
+    assert billing.tariff_info()["fallback_from"] == local_today(first_success).isoformat()
     # After a failure, retries wait until the next day (no request storm).
     calls = len(_selectra_calls(aioclient_mock))
     freezer.tick(timedelta(hours=12))
@@ -319,6 +324,28 @@ async def test_outage_keeps_cached_prices(hass, fake_api, aioclient_mock, freeze
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done(wait_background_tasks=True)
     assert len(_selectra_calls(aioclient_mock)) == calls + 1
+
+
+async def test_ended_prices_are_carried_forward(hass, fake_api, aioclient_mock, freezer):
+    """Retrieved prices that ended keep pricing new days until newer ones arrive."""
+    aioclient_mock.post(
+        f"{API_BASE}/planning/details",
+        json=details(valid_from="2026-01-01", valid_until="2026-04-05"),
+    )
+    entry = selectra_entry()
+    await _setup(hass, entry)
+    billing = entry.runtime_data.billing
+    assert billing.supplier_extended
+    later = billing.tariffs.supplier_on(date(2026, 4, 9))
+    assert later is not None and later.rates["et"] == Decimal("0.11795")
+    assert "supplier_tariff" not in billing.snapshot.problems
+    assert billing.snapshot.status == "ok", billing.snapshot.problems
+    last_success = datetime.fromisoformat(billing.meta["selectra"]["last_success"])
+    assert billing.tariff_info()["fallback_from"] == local_today(last_success).isoformat()
+    # Ended prices are checked again daily, not weekly, and not on every refresh.
+    now = datetime.now(UTC)
+    assert not billing.selectra_due(now)
+    assert billing.selectra_due(now + timedelta(days=1))
 
 
 async def test_prices_checked_weekly(hass, fake_api, aioclient_mock, freezer):

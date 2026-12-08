@@ -311,6 +311,42 @@ def test_dynamic_prices_use_the_interval_price_plus_margin():
     )
 
 
+def test_market_prices_carry_forward_from_the_latest_full_day():
+    """No newer market prices: later intervals reuse the latest full day, slot by slot."""
+    config = {
+        **PETROL_CONFIG,
+        "supplier_versions": [{"valid_from": "2026-01-01", "kind": "dynamic", "margin": "0.01"}],
+    }
+    tariffs = tariffs_for(config)
+    known, gap, next_day = date(2026, 11, 2), date(2026, 11, 3), date(2026, 11, 4)
+    spot = {
+        end: Decimal("0.20") if i < 48 else Decimal("0.05")
+        for i, end in enumerate(interval_end_epochs(known))
+    }
+    # A partial later day: the template stays the latest *full* day.
+    partial = list(interval_end_epochs(next_day))[:4]
+    spot.update({end: Decimal("0.30") for end in partial})
+    tariffs.spot = spot
+    gap_ends = list(interval_end_epochs(gap))
+    # Off by default: missing stays missing.
+    assert tariffs.spot_price(list(interval_end_epochs(next_day))[10]) is None
+
+    tariffs.spot_carry_forward = True
+    assert tariffs.spot_carried_from == known
+    # Gaps before the last known price are not filled.
+    assert tariffs.spot_price(gap_ends[0]) is None
+    later = list(interval_end_epochs(next_day))
+    assert tariffs.spot_price(later[3]) == Decimal("0.30")
+    assert tariffs.spot_price(later[4]) == Decimal("0.20")  # 01:00 slot of the known day
+    assert tariffs.spot_price(later[60]) == Decimal("0.05")  # 15:00 slot
+    usage = day_usage(register_with(flat_day(date(2026, 11, 5), 9.6)), date(2026, 11, 5))
+    cost = day_cost(usage, tariffs)
+    assert cost.missing == []
+    assert cost.supplier == pytest.approx(
+        Decimal("4.8") * Decimal("0.21") + Decimal("4.8") * Decimal("0.06")
+    )
+
+
 def test_supplier_tariff_change_during_a_month_gives_two_lines():
     config = {
         **PETROL_CONFIG,

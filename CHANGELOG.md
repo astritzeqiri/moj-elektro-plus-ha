@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.7.0
+
+A clearer Moj Elektro page, and costs that keep working when automatic prices can't be refreshed.
+
+**The Moj Elektro page**
+
+- **The answer comes first.** With billing on, the top of the page shows what the period costs: for the current month the cost so far and the projected bill, with a bar showing how far the month has got; for a past month its bill next to your real one. Beside it are the average per day, the effective price, peak demand and export. Without prices it leads with your kWh, never with 0.00 €.
+- **One period switch.** Choose **Day**, **Week**, **Month**, **Year** or **Custom**, and step with the **‹ ›** arrows next to the period's name. Under the name you see how recent the data is. *Previous month* and *Last 30 days* are now reached with the arrows.
+- **Meter, Refresh and Export CSV** moved into the header bar.
+- **A chart you can read at a glance.** The current month keeps all its days, with the days to come as empty slots. Weekends are shaded, a dashed line marks the average day, and the bars have rounded tops. Pointing at a bar names it under the chart, with a button to open its 15-minute values.
+- **The bill without tabs.** *How the bill adds up* is shown directly below the chart, with the projected column in grey. **Prices** and **Past bills** open in place. Daily costs are in the chart's table when it shows €. Missing prices are now a calm note with a link to the integration options for administrators, not a red error.
+- Data freshness, the history download and *Re-download this period* are collected once at the bottom of the page.
+
+**Dashboard card**
+
+- Fixed: days with high consumption were all drawn at the same height. Bars now show the real differences.
+- A dashed line marks the average day, and the bar under the totals now says how far the month is, e.g. *23 % of the projected use*.
+
+**Automatic prices (Selectra)**
+
+- When prices can't be refreshed (for example the free plan's calls are used up, or Selectra is down), or the retrieved prices have ended, costs keep using the **last prices that were retrieved**, and the page and card say from which day. Dynamic packages reuse the latest full day of market prices for hours that are still missing. Real prices replace them as soon as a refresh succeeds. While the retrieved prices have ended, Home Assistant asks for new ones daily instead of weekly.
+
 ## 0.6.3
 
 - Switching months on the dashboard card no longer scrolls the page. The card used to be rebuilt on every switch and collapsed for a moment, which made the page jump up when it was the last card on a dashboard (seen in the iOS app). It now updates in place and keeps its height while the month loads.

@@ -426,6 +426,7 @@ class TariffSourceSensor(MojElektroEntity, SensorEntity):
                 "overrides_active",
                 "stale",
                 "last_error",
+                "fallback_from",
             )
         }
 
@@ -447,4 +448,8 @@ class TariffUpdatedSensor(MojElektroEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         info = self.coordinator.billing.tariff_info()
-        return {"stale": info.get("stale"), "last_error": info.get("last_error")}
+        return {
+            "stale": info.get("stale"),
+            "last_error": info.get("last_error"),
+            "fallback_from": info.get("fallback_from"),
+        }

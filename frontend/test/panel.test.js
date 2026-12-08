@@ -143,13 +143,42 @@ describe("panel loading", () => {
     expect(root.querySelector("#chart-hint").textContent).toContain("Click a day");
   });
 
+  it("keeps the whole month on the chart, with the rest of it as empty slots", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-03-10T10:00:00Z"));
+    const { root } = await mount({ meters: [meter("a", "House", { latest_day: "2026-03-09" })] });
+    const points = root.querySelectorAll("#chart rect.hit").length;
+    expect(points).toBe(9);
+    const future = root.querySelectorAll("#chart rect.future").length;
+    expect(future).toBeGreaterThan(0);
+    // Every day of March has a slot; only days with data can be picked.
+    expect(points + future).toBe(31);
+    expect(root.querySelectorAll("#chart rect.weekend").length).toBeGreaterThan(0);
+    expect(root.querySelector(".legend").textContent).toContain("Weekend");
+    // Meter actions live in the header.
+    expect(root.querySelector(".toolbar [data-action=csv]")).not.toBeNull();
+    expect(root.querySelector(".toolbar [data-action=refresh]")).not.toBeNull();
+  });
+
+  it("names the picked day and opens it from the line under the chart", async () => {
+    const { root } = await mount();
+    root.querySelector("#chart rect.hit[data-i='1']").dispatchEvent(new Event("pointermove", { bubbles: true }));
+    const open = root.querySelector('#tooltip [data-action="drill"]');
+    expect(open.textContent).toBe("See 15-minute values");
+    open.click();
+    for (let i = 0; i < 3; i++) await flush();
+    expect(document.querySelector("mojelektro-plus-day-dialog")).not.toBeNull();
+  });
+
   it("opens on the previous month while nothing of this month is published", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-04-01T10:00:00Z"));
     const { root, calls } = await mount({ meters: [meter("a", "House", { latest_day: "2026-03-31" })] });
     const data = calls.filter((c) => c.type === "mojelektro_plus/data");
     expect(data[0]).toMatchObject({ start: "2026-03-01", end: "2026-03-31" });
-    expect(root.querySelector('[data-preset="prevMonth"]').getAttribute("aria-pressed")).toBe("true");
+    // Month is the selected length; it opens on the month with data.
+    expect(root.querySelector('[data-preset="thisMonth"]').getAttribute("aria-pressed")).toBe("true");
+    expect(root.querySelector("#period-heading").textContent).toBe("March 2026");
   });
 
   it("shows a single day's 15-minute values", async () => {
@@ -158,9 +187,9 @@ describe("panel loading", () => {
     expect(data.at(-1)).toMatchObject({ entry_id: "a", start: "2026-04-09", end: "2026-04-09" });
     expect(root.textContent).toContain("Delayed data");
     expect(root.textContent).toContain("15-minute values");
-    expect(root.querySelectorAll("svg rect.bar.import").length).toBe(95);
+    expect(root.querySelectorAll("svg .bar.import").length).toBe(95);
     expect(root.querySelectorAll("svg rect.missing").length).toBe(1);
-    expect(root.querySelectorAll("svg rect.flagged").length).toBe(1);
+    expect(root.querySelectorAll("svg .bar.flagged").length).toBe(1);
     expect(root.textContent).toContain("Partial period");
     expect(root.textContent).toContain("Not provided for this meter");
     expect(root.innerHTML).not.toContain(TOKEN);
@@ -240,10 +269,11 @@ describe("interaction", () => {
 
   it("applies presets and custom ranges", async () => {
     const { root, calls } = await mount();
-    root.querySelector('[data-preset="last30"]').click();
+    root.querySelector('[data-preset="last7"]').click();
     await flush();
     let last = calls.filter((c) => c.type.endsWith("/data")).at(-1);
-    expect(last).toMatchObject({ start: "2026-03-11", end: "2026-04-09" });
+    expect(last).toMatchObject({ start: "2026-04-03", end: "2026-04-09" });
+    expect(root.querySelector('[data-preset="last7"]').getAttribute("aria-pressed")).toBe("true");
     expect(root.textContent).toContain("Daily totals");
 
     root.querySelector("[data-action=custom]").click();
@@ -254,7 +284,8 @@ describe("interaction", () => {
     await flush();
     last = calls.filter((c) => c.type.endsWith("/data")).at(-1);
     expect(last).toMatchObject({ start: "2026-03-01", end: "2026-03-05" });
-    expect(root.querySelector('[data-preset="last30"]').getAttribute("aria-pressed")).toBe("false");
+    expect(root.querySelector('[data-preset="last7"]').getAttribute("aria-pressed")).toBe("false");
+    expect(root.querySelector("[data-action=custom]").getAttribute("aria-pressed")).toBe("true");
   });
 
   it("rejects an invalid custom range without calling the server", async () => {
@@ -299,11 +330,11 @@ describe("interaction", () => {
   it("never shows the previous period's figures after a failed load", async () => {
     const fail = {};
     const { root } = await mount({ fail });
-    expect(root.querySelector(".summary")).not.toBeNull();
+    expect(root.querySelector(".hero")).not.toBeNull();
     fail.data = { code: "invalid_format", message: "Choose at most 800 days." };
     root.querySelector('[data-preset="last7"]').click();
     await flush();
-    expect(root.querySelector(".summary")).toBeNull();
+    expect(root.querySelector(".hero")).toBeNull();
     const alert = root.querySelector("[role=alert]").textContent;
     // Server validation text is replaced by a message in the page's language.
     expect(alert).toContain("This period cannot be shown");
@@ -405,7 +436,7 @@ describe("day dialog", () => {
 
   async function openDay() {
     const ctx = await mount();
-    ctx.root.querySelector('[data-preset="last30"]').click();
+    ctx.root.querySelector('[data-preset="last7"]').click();
     await flush();
     clickBar(ctx.root, 4);
     for (let i = 0; i < 3; i++) await flush();
@@ -419,11 +450,11 @@ describe("day dialog", () => {
     const d = dlg();
     expect(d.querySelector("dialog").hasAttribute("open")).toBe(true);
     expect(d.querySelector("#title").textContent).toContain("5 March 2026");
-    expect(d.querySelectorAll("#chart rect.bar.import").length).toBe(95);
+    expect(d.querySelectorAll("#chart .bar.import").length).toBe(95);
     expect(d.textContent).toContain("12.34");
     // The page behind stays on the period it showed.
-    expect(root.querySelector('[data-preset="last30"]').getAttribute("aria-pressed")).toBe("true");
-    expect(root.querySelector("#chart rect.bar.import")).not.toBeNull();
+    expect(root.querySelector('[data-preset="last7"]').getAttribute("aria-pressed")).toBe("true");
+    expect(root.querySelector("#chart .bar.import")).not.toBeNull();
     // Billing is off for this meter: no cost is asked for.
     expect(calls.some((c) => c.type.endsWith("/billing"))).toBe(false);
   });
@@ -492,7 +523,7 @@ describe("day dialog", () => {
   it("keeps the dialog when the day fails to load and offers a retry", async () => {
     const fail = {};
     const { root, calls } = await mount({ fail });
-    root.querySelector('[data-preset="last30"]').click();
+    root.querySelector('[data-preset="last7"]').click();
     await flush();
     fail.data = "boom";
     clickBar(root, 1);
@@ -501,7 +532,7 @@ describe("day dialog", () => {
     delete fail.data;
     dlg().querySelector('[data-action="retry"]').click();
     for (let i = 0; i < 3; i++) await flush();
-    expect(dlg().querySelector("#chart rect.bar")).not.toBeNull();
+    expect(dlg().querySelector("#chart .bar")).not.toBeNull();
     expect(calls.filter((c) => c.type.endsWith("/data")).at(-1)).toMatchObject({ start: "2026-03-02" });
   });
 });
@@ -521,10 +552,13 @@ describe("period stepping", () => {
 
   it("steps whole calendar months for month presets", async () => {
     const { root, calls } = await mount();
-    root.querySelector('[data-preset="prevMonth"]').click();
+    root.querySelector('[data-preset="thisMonth"]').click();
     await flush();
     root.querySelector('[data-action=step][data-dir="-1"]').click();
     await flush();
+    root.querySelector('[data-action=step][data-dir="-1"]').click();
+    await flush();
+    expect(root.querySelector('[data-preset="thisMonth"]').getAttribute("aria-pressed")).toBe("true");
     const last = calls.filter((c) => c.type.endsWith("/data")).at(-1);
     const months = last.end.slice(0, 7);
     expect(last.start.endsWith("-01")).toBe(true);
@@ -535,8 +569,9 @@ describe("period stepping", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-04-10T10:00:00Z"));
     const { root, calls } = await mount();
-    root.querySelector('[data-preset="prevMonth"]').click();
+    root.querySelector('[data-action=step][data-dir="-1"]').click();
     await flush();
+    expect(calls.filter((c) => c.type.endsWith("/data")).at(-1)).toMatchObject({ start: "2026-03-01", end: "2026-03-31" });
     root.querySelector('[data-action=step][data-dir="1"]').click();
     await flush();
     const last = calls.filter((c) => c.type.endsWith("/data")).at(-1);

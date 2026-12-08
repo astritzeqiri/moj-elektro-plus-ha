@@ -36,6 +36,7 @@ const STRINGS = {
     allCharges: "all charges",
     missing: "Some prices are missing, so totals are not shown.",
     stale: "Prices could not be refreshed for over a week.",
+    fallback: "Prices could not be refreshed; calculated with prices from {date}.",
     error: "Costs could not be calculated.",
     noData: "No readings this month yet. Moj Elektro publishes them with a delay.",
     billingOff: "Electricity costs are off. Turn on Electricity billing in the integration's options.",
@@ -78,6 +79,7 @@ const STRINGS = {
     yourBill: "Your bill",
     onYourBill: "{price} €/kWh on your bill",
     perDay: "complete days",
+    averageShort: "avg",
   },
   sl: {
     name: "Moj Elektro: ta mesec",
@@ -98,6 +100,7 @@ const STRINGS = {
     allCharges: "vse postavke",
     missing: "Nekatere cene manjkajo, zato zneski niso prikazani.",
     stale: "Cen več kot teden dni ni bilo mogoče osvežiti.",
+    fallback: "Cen ni bilo mogoče osvežiti; izračun s cenami z dne {date}.",
     error: "Stroškov ni bilo mogoče izračunati.",
     noData: "Ta mesec še ni meritev. Moj Elektro jih objavi z zamikom.",
     billingOff: "Stroški elektrike so izklopljeni. Vklopite obračun elektrike v možnostih integracije.",
@@ -140,6 +143,7 @@ const STRINGS = {
     yourBill: "Vaš račun",
     onYourBill: "{price} €/kWh po vašem računu",
     perDay: "celi dnevi",
+    averageShort: "povpr.",
   },
 };
 
@@ -196,6 +200,7 @@ ha-card, .card { display: block; height: 100%; padding: 16px; box-sizing: border
   color: var(--primary-text-color); background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.22);
   margin-right: 4px; vertical-align: 1px;
 }
+.share-text { margin-top: 4px; font-size: 12px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
 .meter { margin: 14px 0 4px; height: 6px; border-radius: 3px; background: var(--divider-color, rgba(0,0,0,.12)); overflow: hidden; }
 .meter span { display: block; height: 100%; border-radius: 3px; background: var(--energy-grid-consumption-color, #488fc2); }
 .bars { margin-top: 14px; position: relative; }
@@ -205,11 +210,21 @@ ha-card, .card { display: block; height: 100%; padding: 16px; box-sizing: border
 }
 .plot:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 4px; }
 .col { flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
-.col .bar { display: block; width: 100%; max-height: calc(100% - 14px); border-radius: 2px 2px 0 0; background: var(--energy-grid-consumption-color, #488fc2); }
+.col .bar { display: block; width: 100%; border-radius: 3px 3px 0 0; transition: opacity 0.15s ease-out; background: var(--energy-grid-consumption-color, #488fc2); }
 .col .bar.gap { height: 6px; background: var(--disabled-text-color, #bdbdbd); }
 .col .bar.day { height: 2px; border-radius: 1px; background: var(--disabled-text-color, #bdbdbd); opacity: 0.35; }
 .col[data-i] { cursor: pointer; }
-.col.active .bar { filter: brightness(1.25); box-shadow: 0 0 0 1px var(--primary-text-color); }
+.plot { position: relative; }
+.plot:has(.col.active) .col:not(.active) .bar { opacity: 0.45; }
+.avg {
+  position: absolute; left: 0; right: 0; height: 0; z-index: 1; pointer-events: none;
+  border-top: 1px dashed rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.5);
+}
+.avg span {
+  position: absolute; right: 0; bottom: 2px; padding: 0 4px; border-radius: 4px;
+  font-size: 10px; line-height: 14px; font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums;
+  color: var(--primary-text-color); background: var(--ha-card-background, var(--card-background-color, #fff));
+}
 /* kWh per day above each bar: only where the bars are wide enough to read. */
 .col .kwh {
   display: none; font-size: 10px; line-height: 12px; margin-bottom: 2px; white-space: nowrap;
@@ -243,7 +258,7 @@ ha-card, .card { display: block; height: 100%; padding: 16px; box-sizing: border
 .warn { margin: 0 0 12px; font-size: 13px; color: var(--error-color, #db4437); }
 .foot { margin: 10px 0 0; font-size: 11px; color: var(--secondary-text-color); }
 .loading { opacity: 0.55; transition: opacity 0.2s ease-out; }
-@media (prefers-reduced-motion: reduce) { .loading { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .loading, .col .bar { transition: none; } }
 @container (max-width: 300px) { .value { font-size: 26px; } .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 `;
 
@@ -282,7 +297,7 @@ export function dailyBars(days, first, last) {
   const out = [];
   for (let day = first; day <= last; day = addDays(day, 1)) {
     const d = byDay.get(day);
-    out.push({ date: day, value: d ? d.variable_incl_vat : undefined, kwh: d ? d.kwh : undefined });
+    out.push({ date: day, value: d ? d.variable_incl_vat : undefined, kwh: d ? d.kwh : undefined, complete: !!d?.complete });
   }
   return out;
 }
@@ -303,18 +318,27 @@ function byKwh(billing) {
   return billing?.period?.total == null;
 }
 
-function barsHtml(lang, bars, kwhMode = false) {
+function barsHtml(lang, t, bars, kwhMode = false) {
   if (!bars.length) return "";
   if (kwhMode) bars = bars.map((b) => (b.value === undefined ? b : { ...b, value: b.kwh ?? null }));
   const max = Math.max(...bars.map((b) => b.value || 0), 0.01);
   const label = numberFormatter(lang, 0);
-  return bars
+  // Heights are shares of the space under the kWh labels, so the tallest day
+  // reaches the top and no bar is cut off.
+  const height = (v) => `calc((100% - 14px) * ${(v / max).toFixed(4)})`;
+  const full = bars.filter((b) => b.complete && b.value != null);
+  const avg = full.length > 1 ? full.reduce((sum, b) => sum + b.value, 0) / full.length : null;
+  const avgText = avg == null ? "" : kwhMode ? `${numberFormatter(lang, 1, 1)(avg)} kWh` : money(lang, avg);
+  const avgLine =
+    avg == null
+      ? ""
+      : `<div class="avg" style="bottom:${height(avg)}" aria-hidden="true"><span>${e(t("averageShort"))} ${e(avgText)}</span></div>`;
+  return avgLine + bars
     .map((b, i) => {
       if (b.value === undefined) return `<div class="col"><span class="bar day"></span></div>`;
       const kwh = b.kwh == null || kwhMode ? "" : `<span class="kwh">${e(label(b.kwh))}</span>`;
       if (b.value === null) return `<div class="col" data-i="${i}">${kwh}<span class="bar gap"></span></div>`;
-      const h = Math.max(3, (b.value / max) * 100);
-      return `<div class="col" data-i="${i}">${kwh}<span class="bar" style="height:${h.toFixed(1)}%"></span></div>`;
+      return `<div class="col" data-i="${i}">${kwh}<span class="bar" style="height:max(3px, ${height(b.value)})"></span></div>`;
     })
     .join("");
 }
@@ -350,9 +374,12 @@ export function renderCardBody({ lang, t, meter, billing, error }) {
   const kwh = numberFormatter(lang, 1, 1);
   const price = numberFormatter(lang, 4, 4);
   const qty = (value) => (value != null ? `<div class="qty">${kwh(value)} kWh</div>` : "");
+  const fallbackFrom = billing.tariff?.fallback_from;
   const banner = period.missing?.length
     ? t("missing")
-    : snap.status === "stale_prices" && current
+    : fallbackFrom && period.data_last > fallbackFrom
+      ? t("fallback", { date: formatDay(lang, fallbackFrom, { day: "numeric", month: "long" }) })
+      : snap.status === "stale_prices" && current
       ? t("stale")
       : snap.status === "error"
         ? t("error")
@@ -398,8 +425,10 @@ export function renderCardBody({ lang, t, meter, billing, error }) {
         ${qty(snap.forecast?.projected_kwh)}
         <div class="sub"><span class="pill">${e(t("estimate"))}</span>${e(changeText)}</div>
       </div>`;
-    if (share != null)
-      extra = `<div class="meter" role="img" aria-label="${e(t("ofProjected", { pct: `${numberFormatter(lang, 0)(share)} %` }))}"><span style="width:${share.toFixed(1)}%"></span></div>`;
+    if (share != null) {
+      const shareText = t("ofProjected", { pct: `${numberFormatter(lang, 0)(share)} %` });
+      extra = `<div class="meter" role="img" aria-label="${e(shareText)}"><span style="width:${share.toFixed(1)}%"></span></div><div class="share-text" aria-hidden="true">${e(shareText)}</div>`;
+    }
     facts = `
       <div><dt>${e(t("averageDaily"))}</dt><dd>${e(money(lang, daily))}<div class="sub">${e(t("energyOnly"))}</div></dd></div>
       <div><dt>${e(t("priceNow"))}</dt><dd>${
@@ -458,7 +487,7 @@ function layout({ lang, t, banner, figures, extra, bars, facts, kwhMode = false 
     <div class="figures">${figures}</div>
     ${extra}
     <div class="bars">
-      <div class="plot" tabindex="0" role="group" aria-label="${e(t(kwhMode ? "dailyKwh" : "dailyCost"))}" aria-describedby="tip">${barsHtml(lang, bars, kwhMode)}</div>
+      <div class="plot" tabindex="0" role="group" aria-label="${e(t(kwhMode ? "dailyKwh" : "dailyCost"))}" aria-describedby="tip">${barsHtml(lang, t, bars, kwhMode)}</div>
       <div class="tip" id="tip" role="status" hidden></div>
       <div class="axis"><span>${e(formatDay(lang, first))}</span><span>${e(formatDay(lang, last))}</span></div>
     </div>
@@ -527,7 +556,8 @@ function renderEnergyBody({ lang, t, billing, snap, period }) {
       }`;
     if (projected) {
       const share = Math.min(100, Math.max(0, (period.kwh / projected) * 100));
-      extra = `<div class="meter" role="img" aria-label="${e(t("ofProjectedUse", { pct: `${numberFormatter(lang, 0)(share)} %` }))}"><span style="width:${share.toFixed(1)}%"></span></div>`;
+      const shareText = t("ofProjectedUse", { pct: `${numberFormatter(lang, 0)(share)} %` });
+      extra = `<div class="meter" role="img" aria-label="${e(shareText)}"><span style="width:${share.toFixed(1)}%"></span></div><div class="share-text" aria-hidden="true">${e(shareText)}</div>`;
     }
     const prices = billing.current_prices || {};
     const rate = prices.supplier_incl_vat ?? prices.supplier_excl_vat;

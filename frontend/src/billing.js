@@ -47,13 +47,27 @@ function problemsText(t, problems, tariff) {
     .join(" ");
 }
 
-function statusBanner(t, billing) {
+/** Costs after this day use the last successfully retrieved prices. */
+export function fallbackNotice(t, lang, billing) {
+  const from = billing.tariff?.fallback_from;
+  const period = billing.period;
+  if (!from || (period?.data_last && period.data_last <= from)) return "";
+  return t("billing.fallback", { date: formatDay(lang, from, { day: "numeric", month: "long", year: "numeric" }) });
+}
+
+/** Where administrators change prices: the integration's entry in Settings. */
+export const OPTIONS_PATH = "/config/integrations/integration/mojelektro_plus";
+
+function statusBanner(t, lang, billing, admin = false) {
   const snap = billing.snapshot || {};
   const period = billing.period;
   const problems = period ? period.missing : snap.problems;
   if (problems?.length) {
-    return `<div class="banner warn" role="status">${e(t("billing.missingTariffs"))} ${e(problemsText(t, problems, billing.tariff))}</div>`;
+    const link = admin ? ` <a href="${OPTIONS_PATH}">${e(t("billing.editPrices"))}</a>` : "";
+    return `<div class="banner info" role="status">${e(t("billing.missingTariffs"))} ${e(problemsText(t, problems, billing.tariff))}${link}</div>`;
   }
+  const fallback = fallbackNotice(t, lang, billing);
+  if (fallback) return `<div class="banner warn" role="status">${e(fallback)}</div>`;
   if (snap.status === "stale_prices") return `<div class="banner warn" role="status">${e(t("billing.stale"))}</div>`;
   if (snap.status === "error") return `<div class="banner warn" role="alert">${e(t("billing.error"))}</div>`;
   if (snap.status === "no_data") return `<div class="state">${e(t("billing.noData"))}</div>`;
@@ -71,6 +85,14 @@ function category(b, c) {
   const v = b?.categories || {};
   if (c === "contributions") return v.contributions == null || v.excise == null ? null : v.contributions + v.excise;
   return v[c];
+}
+
+/** How much of the projected bill the month has reached, as a bar with its percentage. */
+function shareBar(t, lang, total, projected, days = "") {
+  if (total == null || !(projected > 0)) return "";
+  const share = Math.min(100, Math.max(0, (total / projected) * 100));
+  const text = t("billing.ofProjected", { pct: `${numberFormatter(lang, 0)(share)} %` });
+  return `<div class="share"><div class="track" role="img" aria-label="${e(text)}"><span style="width:${share.toFixed(1)}%"></span></div><p class="sub"><span aria-hidden="true">${e(text)}</span>${days ? `<span>${e(days)}</span>` : ""}</p></div>`;
 }
 
 /** The invoice-style statement: one column per bill (to date, projected). */
@@ -182,31 +204,40 @@ function actualLead(ctx, period) {
     }</span></dd></div>`;
 }
 
-function averageDaily(billing) {
+export function averageDaily(billing) {
   const days = (billing.days || []).filter((d) => d.complete);
   if (!days.length || days.some((d) => d.variable_incl_vat == null)) return null;
   return days.reduce((sum, d) => sum + d.variable_incl_vat, 0) / days.length;
 }
 
-function overview(ctx) {
+/** The label of the period's total: a month's bill, a month so far, or a range. */
+function totalLabel(t, lang, billing, period) {
+  if (period.kind === "month")
+    return billing.actual_bills?.[period.first.slice(0, 7)] != null
+      ? t("billing.calculated")
+      : t("billing.billFor", { month: longMonth(lang, period.first) });
+  if (period.kind === "month_to_date") return t("billing.soFar", { month: longMonth(lang, period.first) });
+  if (period.first === period.last)
+    return t("billing.costFor", { range: formatDay(lang, period.first, { weekday: "long", day: "numeric", month: "long" }) });
+  return t("billing.costFor", { range: formatRange(lang, period.first, period.last) });
+}
+
+/**
+ * The top of the page when the period is priced: what it costs, the real bill
+ * next to it for a past month, and for the current month the projected bill
+ * with how far the month has got. Null when there is no total to lead with.
+ */
+export function costLead(ctx) {
   const { t, lang, billing } = ctx;
-  const banner = statusBanner(t, billing);
-  const period = billing.period;
-  if (!period) return banner || `<p class="quiet">${e(t("billing.noDays"))}</p>`;
+  const period = billing?.period;
+  if (!period || period.total == null) return null;
   const snap = billing.snapshot || {};
   const m = money(lang);
   const kwh = numberFormatter(lang, 1, 1);
   const kind = period.kind;
   const forecast = kind === "month_to_date" ? snap.forecast : null;
 
-  let title;
-  if (kind === "month") title = t("billing.billFor", { month: longMonth(lang, period.first) });
-  else if (kind === "month_to_date") title = t("billing.soFar", { month: longMonth(lang, period.first) });
-  else if (period.first === period.last)
-    title = t("billing.costFor", { range: formatDay(lang, period.first, { weekday: "long", day: "numeric", month: "long" }) });
-  else title = t("billing.costFor", { range: formatRange(lang, period.first, period.last) });
-
-  const context = [];
+  const context = [`${kwh(period.kwh)} ${t("kwh")}`, t("billing.inclVat")];
   if (period.data_last && period.data_last < period.last)
     context.push(t("billing.through", { date: formatDay(lang, period.data_last, { day: "numeric", month: "long" }) }));
   if (kind === "month") {
@@ -215,25 +246,31 @@ function overview(ctx) {
   }
 
   const figures = [
-    `<div class="lead"><dt>${e(kind === "month" ? t(billing.actual_bills?.[period.first.slice(0, 7)] != null ? "billing.calculated" : "billing.total") : kind === "month_to_date" ? t("billing.monthToDate") : t("billing.periodCost"))}</dt>
-      <dd>${e(m(period.total))}<span class="sub">${e(t("billing.inclVat"))}${context.length ? ` · ${e(context.join(" · "))}` : ""}</span></dd></div>`,
+    `<div class="lead main"><dt>${e(totalLabel(t, lang, billing, period))}</dt>
+      <dd><span class="amount">${e(m(period.total))}</span><span class="sub">${e(context.join(" · "))}</span></dd></div>`,
   ];
   if (kind === "month") figures.push(actualLead(ctx, period));
-  if (forecast) {
-    figures.push(`<div class="lead"><dt>${e(t("billing.projectedBill", { month: longMonth(lang, period.first) }))}</dt>
-      <dd>${e(m(forecast.bill?.total))}<span class="sub"><span class="pill partial">${e(t("billing.estimate"))}</span> ${e(
+  if (forecast?.bill?.total != null) {
+    figures.push(`<div class="lead forecast"><dt>${e(t("billing.projectedBill", { month: longMonth(lang, period.first) }))}</dt>
+      <dd><span class="amount">${e(m(forecast.bill.total))}</span><span class="sub"><span class="pill partial">${e(t("billing.estimate"))}</span> ${e(
         t(`billing.methods.${forecast.method_used || "current_month"}`),
       )}${snap.change_vs_previous != null ? ` · ${e(t("billing.vsPrevious", { pct: pct(lang, snap.change_vs_previous) }))}` : ""}</span></dd></div>`);
   }
-  const facts = [
-    [t("billing.consumption"), `${kwh(period.kwh)} <small>${e(t("kwh"))}</small>`, forecast ? t("billing.projectedKwh", { kwh: kwh(forecast.projected_kwh) }) : ""],
-    [t("billing.effectivePrice"), e(price(lang)(period.effective_price)), t("billing.allCharges")],
-    [t("billing.averageDaily"), e(m(averageDaily(billing))), t("billing.variableOnly")],
-    [t("coverage"), `${numberFormatter(lang, 1)(period.coverage)} %`, t("billing.completeDays", { n: period.complete_days, total: period.days })],
-  ]
-    .map(([label, value, sub]) => `<div><dt>${e(label)}</dt><dd>${value}${sub ? `<span class="sub">${e(sub)}</span>` : ""}</dd></div>`)
-    .join("");
+  const days = forecast ? t("billing.daysOf", { n: period.days, total: daysInMonth(period.first) }) : "";
+  return `<dl class="bill-lead">${figures.join("")}</dl>${shareBar(t, lang, period.total, forecast?.bill?.total, days)}`;
+}
 
+function daysInMonth(first) {
+  const [y, mo] = first.split("-").map(Number);
+  return new Date(Date.UTC(y, mo, 0)).getUTCDate();
+}
+
+/** How the bill adds up: the statement, with what it includes. */
+function billStatement(ctx) {
+  const { t, lang, billing } = ctx;
+  const period = billing.period;
+  const snap = billing.snapshot || {};
+  const forecast = period.kind === "month_to_date" ? snap.forecast : null;
   const columns = forecast
     ? [
         { label: t("billing.toDate"), bill: period },
@@ -243,7 +280,7 @@ function overview(ctx) {
 
   const notes = [];
   if (period.fixed_prorated)
-    notes.push(t(kind === "month_to_date" ? "billing.prorated" : "billing.proratedPeriod"));
+    notes.push(t(period.kind === "month_to_date" ? "billing.prorated" : "billing.proratedPeriod"));
   const single = period.months?.length === 1 ? period.months[0] : null;
   const powerLines = (single?.lines || []).filter((l) => l.category === "network_power");
   if (powerLines.length)
@@ -252,15 +289,9 @@ function overview(ctx) {
     );
   if ((period.months?.length || 0) > 1) notes.push(t("billing.spansMonths", { n: period.months.length }));
 
-  return `
-    ${banner}
-    <div class="bill">
-      <h3 class="bill-title">${e(title)}</h3>
-      <dl class="bill-lead">${figures.join("")}</dl>
-      <div class="bill-body">
-        <div class="table-wrap">${statement(ctx, columns)}</div>
-        <dl class="bill-facts">${facts}</dl>
-      </div>
+  return `<div class="bill-main">
+      <h2 id="billing-heading" class="section-title">${e(t("billing.addsUp"))}</h2>
+      <div class="table-wrap">${statement(ctx, columns)}</div>
       ${notes.map((n) => `<p class="quiet small">${e(n)}</p>`).join("")}
     </div>`;
 }
@@ -271,7 +302,7 @@ function previousMonth(first) {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-function dailyTable(ctx) {
+export function dailyTable(ctx) {
   const { t, lang, billing } = ctx;
   const days = billing.days || [];
   if (!days.length) return `<p class="quiet">${e(t("billing.noDays"))}</p>`;
@@ -316,7 +347,7 @@ function tariffInfo(ctx) {
     ${fact(t("billing.currentBlock"), prices.block ? e(`${prices.block} · ${t(`billing.seasons.${prices.season}`)} · ${t(`billing.dayTypes.${prices.day_type}`)}`) : "—")}
     ${fact(t("billing.currentPrice"), `${e(p(prices.total_variable_incl_vat))}<span class="sub">${e(t("billing.currentPriceHint"))}</span>`)}
   </dl>
-  ${info.stale ? `<div class="banner warn">${e(t("billing.stale"))}</div>` : ""}`;
+  ${info.fallback_from ? `<div class="banner warn">${e(t("billing.fallback", { date: formatDay(lang, info.fallback_from, { day: "numeric", month: "long", year: "numeric" }) }))}</div>` : info.stale ? `<div class="banner warn">${e(t("billing.stale"))}</div>` : ""}`;
 }
 
 function history(ctx) {
@@ -354,35 +385,64 @@ function history(ctx) {
     <p class="quiet small">${e(t("billing.historyHint"))}</p>`;
 }
 
+/** A section that opens in place: its state lives in the page, so a re-render keeps it. */
+function disclosure(id, title, summary, open, body) {
+  return `<div class="disclosure">
+    <button class="disclosure-head" data-action="section" data-section="${id}" aria-expanded="${open}" aria-controls="section-${id}">
+      <svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/></svg>
+      <span class="disclosure-title">${e(title)}</span>
+      ${summary ? `<span class="disclosure-summary">${e(summary)}</span>` : ""}
+    </button>
+    <div class="disclosure-body" id="section-${id}" ${open ? "" : "hidden"}>${body}</div>
+  </div>`;
+}
+
+function pricesSummary(t, lang, billing) {
+  const info = billing.tariff || {};
+  const now = billing.current_prices?.total_variable_incl_vat;
+  return [info.supplier, now != null ? t("billing.nowPrice", { price: price(lang)(now) }) : ""].filter(Boolean).join(" · ");
+}
+
+function historySummary(t, lang, billing) {
+  const last = [...(billing.months || [])].reverse().find((b) => !b.fixed_prorated && b.total != null);
+  return last ? `${formatMonth(lang, `${last.month}-01`)} ${money(lang)(last.total)}` : "";
+}
+
 /**
+ * The bill below the chart: how it adds up, then prices and past bills that
+ * open in place, and where the numbers come from. The totals lead the page
+ * from costLead(); nothing here is behind tabs.
+ *
  * @param {object} ctx
  * @param {(key: string, vars?: object) => string} ctx.t
  * @param {string} ctx.lang
  * @param {object|null} ctx.billing  mojelektro_plus/billing result
  * @param {string|null} ctx.error
- * @param {string} ctx.tab  overview | daily | tariff | history
- * @param {boolean} [ctx.admin]  may enter real bill amounts
+ * @param {{prices?: boolean, history?: boolean}} [ctx.open]  sections opened
+ * @param {boolean} [ctx.admin]  may enter real bill amounts and change prices
  * @param {{month: string, value: string, error?: string, saving?: boolean}|null} [ctx.actualEdit]
  */
 export function renderBilling(ctx) {
-  const { t, billing, error, tab } = ctx;
-  if (error && !billing) return `<section class="card billing"><h2>${e(t("billing.title"))}</h2><div class="banner warn" role="alert">${e(error)}</div></section>`;
-  if (!billing) return `<section class="card billing"><h2>${e(t("billing.title"))}</h2><div class="state" role="status">${e(t("loading"))}</div></section>`;
-  const tabs = ["overview", "daily", "tariff", "history"];
-  const body = { overview, daily: dailyTable, tariff: tariffInfo, history }[tab] || overview;
-  return `<section class="card billing" aria-labelledby="billing-heading">
-    <div class="chart-head">
-      <h2 id="billing-heading">${e(t("billing.title"))}</h2>
-      <div class="seg" role="tablist" aria-label="${e(t("billing.title"))}">
-        ${tabs
-          .map(
-            (name) =>
-              `<button class="chip" role="tab" id="billing-tab-${name}" data-action="billing-tab" data-tab="${name}" aria-selected="${tab === name}" aria-controls="billing-panel">${e(t(`billing.tabs.${name}`))}</button>`,
-          )
-          .join("")}
+  const { t, lang, billing, error, admin } = ctx;
+  const open = ctx.open || {};
+  const heading = `<h2 id="billing-heading" class="section-title">${e(t("billing.title"))}</h2>`;
+  if (error && !billing) return `<section class="billing" aria-labelledby="billing-heading">${heading}<div class="banner warn" role="alert">${e(error)}</div></section>`;
+  if (!billing) return `<section class="billing" aria-labelledby="billing-heading">${heading}<div class="state" role="status">${e(t("loading"))}</div></section>`;
+  const banner = statusBanner(t, lang, billing, admin);
+  const main = billing.period ? billStatement(ctx) : `<div class="bill-main">${heading}${banner ? "" : `<p class="quiet">${e(t("billing.noDays"))}</p>`}</div>`;
+  const months = billing.months || [];
+  return `<section class="billing" aria-labelledby="billing-heading">
+    ${banner}
+    <div class="bill-grid">
+      ${main}
+      <div class="bill-side">
+        ${disclosure("prices", t("billing.prices"), pricesSummary(t, lang, billing), !!open.prices, tariffInfo(ctx))}
+        ${months.length ? disclosure("history", t("billing.pastBills"), historySummary(t, lang, billing), !!open.history, history(ctx)) : ""}
+        <div class="source-note">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z"/></svg>
+          <p>${e(t("billing.disclaimer"))}${admin ? ` <a href="${OPTIONS_PATH}">${e(t("billing.editPrices"))}</a>` : ""}</p>
+        </div>
       </div>
     </div>
-    <div id="billing-panel" role="tabpanel" aria-labelledby="billing-tab-${e(tab)}">${body(ctx)}</div>
-    <p class="quiet small">${e(t("billing.disclaimer"))}</p>
   </section>`;
 }

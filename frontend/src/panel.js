@@ -2,11 +2,10 @@
 // WebSocket API (mojelektro_plus/* commands); never to Moj Elektro directly
 // and never sees the Moj Elektro API token.
 
-import { costPoints, parseAmount, renderBilling } from "./billing.js";
+import { averageDaily, costLead, costPoints, dailyTable, parseAmount, renderBilling } from "./billing.js";
 import { renderChart } from "./chart.js";
 import { DAY_DIALOG_TAG } from "./day-dialog.js";
 import {
-  PRESETS,
   addDays,
   addMonths,
   isValidDate,
@@ -41,6 +40,15 @@ const PRESET_UNITS = {
   prevMonth: { unit: "month", n: 1 },
   last12: { unit: "month", n: 12 },
 };
+// The one period control: each length opens on the latest data and the
+// arrows step by it. Custom is a typed range.
+const SPANS = [
+  { id: "day", preset: "latest" },
+  { id: "week", preset: "last7" },
+  { id: "month", preset: "thisMonth" },
+  { id: "year", preset: "last12" },
+];
+const PRESET_SPAN = { latest: "day", last7: "week", thisMonth: "month", prevMonth: "month", last12: "year" };
 const STARTING_CODES = new Set(["unknown_command", "not_found"]);
 // Must match views.MAX_RANGE_DAYS on the server.
 const MAX_RANGE_DAYS = 800;
@@ -82,7 +90,8 @@ export class MojElektroPanel extends HTMLElement {
       draft: null, // custom dates as typed, kept when they are rejected
       billing: null, // mojelektro_plus/billing result for the selected period
       billingError: null,
-      billingTab: "overview",
+      span: "month", // day | week | month | year | custom
+      open: {}, // bill sections opened in place: prices, history
       actualEdit: null, // the real bill being typed: {month, value, error, saving}
       measure: "kwh", // kwh | eur (day and month charts, when billing is on)
     };
@@ -265,6 +274,7 @@ export class MojElektroPanel extends HTMLElement {
     const s = this._state;
     const range = presetRange(preset, this._meter?.latest_day, ljubljanaToday());
     s.preset = preset;
+    s.span = PRESET_SPAN[preset] || "custom";
     s.start = range.start;
     s.end = range.end;
     s.unit = PRESET_UNITS[preset];
@@ -287,7 +297,7 @@ export class MojElektroPanel extends HTMLElement {
     s.start = `${month}-01`;
     s.end = end;
     s.unit = { unit: "month", n: 1 };
-    s.billingTab = "overview";
+    s.span = "month";
     s.customOpen = false;
     s.active = null;
     s.notice = null;
@@ -397,7 +407,11 @@ export class MojElektroPanel extends HTMLElement {
       return;
     }
     const action = target.dataset.action;
-    if (action === "preset") this._applyPreset(target.dataset.preset);
+    if (action === "preset") {
+      // Month opens on the month with data: the previous one until this one has readings.
+      const preset = target.dataset.preset;
+      this._applyPreset(preset === "thisMonth" ? this._defaultPreset() : preset);
+    }
     else if (action === "step") this._step(Number(target.dataset.dir));
     else if (action === "custom") {
       s.customOpen = !s.customOpen;
@@ -416,10 +430,13 @@ export class MojElektroPanel extends HTMLElement {
     } else if (action === "measure") {
       s.measure = target.dataset.measure;
       this._render();
-    } else if (action === "billing-tab") {
-      s.billingTab = target.dataset.tab;
+    } else if (action === "section") {
+      const id = target.dataset.section;
+      s.open = { ...s.open, [id]: !s.open[id] };
       this._render();
-      this.shadowRoot.getElementById(`billing-tab-${s.billingTab}`)?.focus();
+      this.shadowRoot.querySelector(`[data-action="section"][data-section="${id}"]`)?.focus();
+    } else if (action === "drill") {
+      if (s.active != null) this._drill(s.active);
     } else if (action === "billing-month") {
       this._showMonth(target.dataset.month);
     } else if (action === "actual-edit") {
@@ -597,6 +614,7 @@ export class MojElektroPanel extends HTMLElement {
       return;
     }
     s.preset = "custom";
+    s.span = "custom";
     s.start = start;
     s.end = end;
     s.unit = { unit: "day", n: spanDays(start, end) };
@@ -696,6 +714,7 @@ export class MojElektroPanel extends HTMLElement {
       <div class="toolbar">
         ${this._narrow ? `<span id="menu-slot"></span>` : ""}
         <h1>${e(t("title"))}</h1>
+        ${s.status === "ready" ? this._toolbarActions() : ""}
       </div>
       <main class="page" aria-busy="${s.dataLoading || s.status === "loading"}">
         ${offline ? `<div class="banner warn" role="status">${e(t("offline"))}</div>` : ""}
@@ -713,6 +732,25 @@ export class MojElektroPanel extends HTMLElement {
       this._resize.disconnect();
       this._resize.observe(chart);
     }
+  }
+
+  /** Meter, refresh and export live in the header, as in Home Assistant's own pages. */
+  _toolbarActions() {
+    const t = this._t;
+    const s = this._state;
+    const admin = !!this._hass?.user?.is_admin;
+    const meter =
+      s.meters.length > 1
+        ? `<label class="meter-pick"><span class="visually-hidden">${e(t("meter"))}</span>
+            <select id="meter">${s.meters
+              .map((m) => `<option value="${e(m.entry_id)}" ${m.entry_id === s.entryId ? "selected" : ""}>${e(m.title)}</option>`)
+              .join("")}</select></label>`
+        : "";
+    return `<div class="toolbar-actions">
+        ${meter}
+        ${admin ? `<button class="icon-btn" data-action="refresh" aria-label="${e(t("refresh"))}" title="${e(t("refresh"))}">${icon(ICONS.refresh)}</button>` : ""}
+        <button class="icon-btn" data-action="csv" aria-label="${e(t("exportCsv"))}" title="${e(t("exportCsv"))}" ${s.data ? "" : "disabled"}>${icon(ICONS.download)}</button>
+      </div>`;
   }
 
   _mountMenu() {
@@ -734,42 +772,12 @@ export class MojElektroPanel extends HTMLElement {
     const s = this._state;
     const meter = this._meter;
     const admin = !!this._hass?.user?.is_admin;
-    const multi = s.meters.length > 1;
-    const custom = s.preset === "custom";
-    const maxDay = meter?.latest_day || ljubljanaToday();
-    const invalid = s.notice?.field ? 'aria-invalid="true" aria-describedby="range-notice"' : "";
     return `
-      <section class="controls" aria-label="${e(t("range"))}">
-        ${
-          multi
-            ? `<label class="meter-pick"><span class="visually-hidden">${e(t("meter"))}</span>
-                <select id="meter">${s.meters
-                  .map(
-                    (m) =>
-                      `<option value="${e(m.entry_id)}" ${m.entry_id === s.entryId ? "selected" : ""}>${e(m.title)}</option>`,
-                  )
-                  .join("")}</select></label>`
-            : ""
-        }
-        <div class="presets" role="group" aria-label="${e(t("range"))}">
-          ${PRESETS.map(
-            (p) =>
-              `<button class="chip" data-action="preset" data-preset="${p}" aria-pressed="${s.preset === p}">${e(t(`presets.${p}`))}</button>`,
-          ).join("")}
-          <button class="chip" data-action="custom" aria-expanded="${!!s.customOpen}" aria-controls="custom-fields" aria-pressed="${custom}">${e(t("presets.custom"))}</button>
-        </div>
-        <div class="custom-fields" id="custom-fields" ${s.customOpen ? "" : "hidden"}>
-          <label class="field">${e(t("from"))}<input id="start" type="date" value="${e(s.draft?.start ?? s.start)}" min="${e(meter?.earliest_allowed || "")}" max="${e(maxDay)}" ${invalid}></label>
-          <label class="field">${e(t("to"))}<input id="end" type="date" value="${e(s.draft?.end ?? s.end)}" min="${e(meter?.earliest_allowed || "")}" max="${e(maxDay)}" ${invalid}></label>
-          <button data-action="apply-range">${e(t("apply"))}</button>
-        </div>
-      </section>
+      ${this._periodHeader(meter)}
       ${s.notice ? `<div class="banner ${s.notice.kind === "error" ? "warn" : "info"}" id="range-notice" role="${s.notice.kind === "error" ? "alert" : "status"}">${e(s.notice.text)}</div>` : ""}
-      ${this._periodHeader(meter, admin, multi)}
       ${this._dataSection(meter, admin)}
-      ${this._billingOn ? renderBilling({ t, lang: this._lang, billing: s.billing, error: s.billingError, tab: s.billingTab, admin, actualEdit: s.actualEdit }) : ""}
-      ${this._statusLine(meter, admin)}
-      <p class="foot">${e(t("timezoneNote"))} ${e(t(this._billingOn ? "costNoteBilling" : "costNote"))}</p>`;
+      ${this._billingOn ? renderBilling({ t, lang: this._lang, billing: s.billing, error: s.billingError, open: s.open, admin, actualEdit: s.actualEdit }) : ""}
+      ${this._statusLine(meter, admin)}`;
   }
 
   _periodLabel() {
@@ -779,41 +787,59 @@ export class MojElektroPanel extends HTMLElement {
       return formatDay(this._lang, s.start, { weekday: "short", day: "numeric", month: "long", year: "numeric" });
     if (s.start.endsWith("-01") && s.end === addDays(addMonths(s.start, 1), -1))
       return formatDay(this._lang, s.start, { month: "long", year: "numeric" });
+    // The current month, up to the latest data, is still "December 2026".
+    if (s.span === "month" && s.start.endsWith("-01") && s.start.slice(0, 7) === s.end.slice(0, 7))
+      return formatDay(this._lang, s.start, { month: "long", year: "numeric" });
     return formatRange(this._lang, s.start, s.end);
   }
 
-  _periodHeader(meter, admin, multi) {
+  /** The period: its name with arrows, how fresh the data is, and one control for its length. */
+  _periodHeader(meter) {
     const t = this._t;
     const s = this._state;
     const nav = this._stepBounds();
+    const maxDay = meter?.latest_day || ljubljanaToday();
+    const invalid = s.notice?.field ? 'aria-invalid="true" aria-describedby="range-notice"' : "";
+    const single = s.meters.length <= 1 && meter ? `${meter.title} · ` : "";
+    const fresh = meter
+      ? `<p class="meter-name">${e(single)}${e(
+          t("dataThrough", { date: meter.latest_reading ? formatDateTime(this._lang, meter.latest_reading) : "—" }),
+        )}</p>`
+      : "";
     return `
       <section class="period" aria-label="${e(t("range"))}">
         <div class="period-row">
           <div class="period-title">
-            <button class="icon-btn" data-action="step" data-dir="-1" aria-label="${e(t("previousPeriod"))}" ${nav.prev ? "" : "disabled"}>${icon(ICONS.chevronLeft)}</button>
-            <h2 id="period-heading" aria-live="polite">${e(this._periodLabel())}</h2>
-            <button class="icon-btn" data-action="step" data-dir="1" aria-label="${e(t("nextPeriod"))}" ${nav.next ? "" : "disabled"}>${icon(ICONS.chevronRight)}</button>
+            <button class="icon-btn nav" data-action="step" data-dir="-1" aria-label="${e(t("previousPeriod"))}" ${nav.prev ? "" : "disabled"}>${icon(ICONS.chevronLeft)}</button>
+            <div class="period-name">
+              <h2 id="period-heading" aria-live="polite">${e(this._periodLabel())}</h2>
+              ${fresh}
+            </div>
+            <button class="icon-btn nav" data-action="step" data-dir="1" aria-label="${e(t("nextPeriod"))}" ${nav.next ? "" : "disabled"}>${icon(ICONS.chevronRight)}</button>
           </div>
-          <div class="period-actions">
-            ${admin ? `<button class="text-btn" data-action="refresh">${icon(ICONS.refresh)}<span>${e(t("refresh"))}</span></button>` : ""}
-            <button class="text-btn" data-action="csv" ${s.data ? "" : "disabled"}>${icon(ICONS.download)}<span>${e(t("exportCsv"))}</span></button>
+          <div class="segmented spans" role="group" aria-label="${e(t("periodLength"))}">
+            ${SPANS.map(
+              (p) =>
+                `<button data-action="preset" data-preset="${p.preset}" aria-pressed="${s.span === p.id}">${e(t(`spans.${p.id}`))}</button>`,
+            ).join("")}
+            <button data-action="custom" aria-expanded="${!!s.customOpen}" aria-controls="custom-fields" aria-pressed="${s.span === "custom"}">${e(t("presets.custom"))}</button>
           </div>
         </div>
-        ${
-          meter
-            ? `<p class="meter-name">${multi ? "" : `${e(meter.title)} · `}${e(t("latestMeasurement"))} ${
-                meter.latest_reading ? e(formatDateTime(this._lang, meter.latest_reading)) : "—"
-              } (${e(t("delayedTitle").toLowerCase())})</p>`
-            : ""
-        }
+        <div class="custom-fields" id="custom-fields" ${s.customOpen ? "" : "hidden"}>
+          <label class="field">${e(t("from"))}<input id="start" type="date" value="${e(s.draft?.start ?? s.start)}" min="${e(meter?.earliest_allowed || "")}" max="${e(maxDay)}" ${invalid}></label>
+          <label class="field">${e(t("to"))}<input id="end" type="date" value="${e(s.draft?.end ?? s.end)}" min="${e(meter?.earliest_allowed || "")}" max="${e(maxDay)}" ${invalid}></label>
+          <button data-action="apply-range">${e(t("apply"))}</button>
+        </div>
       </section>`;
   }
 
+  /** Data freshness, history download and notes, once, at the bottom. */
   _statusLine(meter, admin) {
     const t = this._t;
     if (!meter) return "";
     const b = meter.backfill || {};
     const job = meter.job;
+    const imp = this._state.data?.summary?.import;
     let progress = "";
     if (job) {
       const label = job.kind === "range" ? "rangeRunning" : "backfillRunning";
@@ -826,13 +852,14 @@ export class MojElektroPanel extends HTMLElement {
       progress = `<div class="progress ok">${icon(ICONS.check)}<span>${e(t("backfillComplete"))}</span></div>`;
     }
     return `
-      <section class="status" aria-label="${e(t("delayedTitle"))}">
+      <footer class="status" aria-label="${e(t("delayedTitle"))}">
         <div class="delayed">${icon(ICONS.clock)}
           <p><strong>${e(t("delayedTitle"))}</strong> — ${e(t("delayedText"))}</p>
         </div>
         <dl class="facts">
           <div><dt>${e(t("latestMeasurement"))}</dt><dd>${meter.latest_reading ? e(formatDateTime(this._lang, meter.latest_reading)) : "—"}</dd></div>
           <div><dt>${e(t("lastRefresh"))}</dt><dd>${meter.last_success ? e(formatDateTime(this._lang, meter.last_success)) : e(t("never"))}</dd></div>
+          ${imp ? `<div><dt>${e(t("readingsLabel"))}</dt><dd>${e(t("readings", { present: imp.present, expected: imp.expected }))}</dd></div>` : ""}
         </dl>
         ${progress}
         <div class="actions">
@@ -842,6 +869,72 @@ export class MojElektroPanel extends HTMLElement {
               : `<span class="muted">${e(t("adminOnly"))}</span>`
           }
         </div>
+        <p class="foot">${e(t("timezoneNote"))} ${e(t(this._billingOn ? "costNoteBilling" : "costNote"))}</p>
+      </footer>`;
+  }
+
+  /** The top of the page: what the period costs when it is priced, else what was used. */
+  _hero(d) {
+    const t = this._t;
+    const s = this._state;
+    const sum = d.summary;
+    const imp = sum.import;
+    const fmt = this._fmt(2, 2);
+    const kwh1 = this._fmt(1, 1);
+    const multiDay = (sum.days || 1) > 1;
+    const lead = this._billingOn && s.billing ? costLead({ t, lang: this._lang, billing: s.billing, admin: !!this._hass?.user?.is_admin, actualEdit: s.actualEdit }) : null;
+    const completeness = imp.complete
+      ? `<span class="pill ok">${e(t("complete"))}</span>`
+      : `<span class="pill partial">${e(t("partial"))} · ${this._fmt(1)(imp.coverage)} %</span>`;
+    const left =
+      lead ||
+      `<div class="total">
+          <span class="total-label">${e(t("imported"))}</span>
+          <span class="total-value">${fmt(imp.total)} <small>${t("kwh")}</small></span>
+          <span class="total-meta">${completeness}
+            <span class="quiet">${e(t("readings", { present: imp.present, expected: imp.expected }))}${
+              imp.flagged ? ` · ${e(t("flagged", { n: imp.flagged }))}` : ""
+            }</span></span>
+        </div>`;
+
+    const exportValue =
+      d.export_status !== "available"
+        ? `<span class="quiet">${e(t(d.export_status === "not_provided" ? "exportNotProvided" : "exportUnknown"))}</span>`
+        : sum.export?.total
+          ? `${fmt(sum.export.total)} <small>${t("kwh")}</small>`
+          : `<span class="quiet">${e(t("noExport"))}</span>`;
+    const peak = sum.peak
+      ? `${this._fmt(2, 2)(sum.peak.power_kw)} <small>${t("kw")}</small><span class="sub">${e(
+          multiDay ? formatDateTime(this._lang, sum.peak.interval_end) : formatTime(this._lang, sum.peak.interval_end),
+        )}</span>`
+      : "—";
+    const fact = (label, value) => `<div><dt>${e(label)}</dt><dd>${value}</dd></div>`;
+    const facts = [];
+    if (lead) {
+      const period = s.billing.period;
+      const cost = averageDaily(s.billing);
+      if (multiDay)
+        facts.push(
+          fact(
+            t("averagePerDay"),
+            `${cost != null ? `${fmt(cost)} €` : "—"}${sum.daily_average != null ? ` <small>· ${kwh1(sum.daily_average)} ${t("kwh")}</small>` : ""}<span class="sub">${e(t("averagePerDayHint"))}</span>`,
+          ),
+        );
+      if (period.effective_price != null)
+        facts.push(
+          fact(t("billing.effectivePrice"), `${this._fmt(4, 4)(period.effective_price)} <small>€/${t("kwh")}</small><span class="sub">${e(t("billing.allCharges"))}</span>`),
+        );
+    } else if (multiDay) {
+      facts.push(fact(t("dailyAverage"), `${fmt(sum.daily_average)} <small>${t("kwh")}</small><span class="sub">${e(t("dailyAverageHint"))}</span>`));
+    }
+    facts.push(fact(t("peakShort"), peak));
+    facts.push(fact(t("exported"), exportValue));
+    if (lead && !imp.complete) facts.push(fact(t("coverage"), completeness));
+
+    return `
+      <section class="hero ${s.dataLoading ? "loading" : ""}" aria-live="polite" aria-labelledby="period-heading">
+        <div class="hero-lead">${left}</div>
+        <dl class="figures">${facts.join("")}</dl>
       </section>`;
   }
 
@@ -853,24 +946,7 @@ export class MojElektroPanel extends HTMLElement {
     }
     if (!s.data) return `<div class="state" role="status">${e(t("loading"))}</div>`;
     const d = s.data;
-    const sum = d.summary;
     const hasAny = d.points.some((p) => p.import != null);
-    // Totals keep two decimals so figures line up and do not jump in width.
-    const fmt = this._fmt(2, 2);
-    const imp = sum.import;
-    const multiDay = (sum.days || 1) > 1;
-    const exportValue =
-      d.export_status !== "available"
-        ? `<span class="quiet">${e(t(d.export_status === "not_provided" ? "exportNotProvided" : "exportUnknown"))}</span>`
-        : `${fmt(sum.export?.total)} <small>${t("kwh")}</small>`;
-    const peak = sum.peak
-      ? `${this._fmt(2, 2)(sum.peak.power_kw)} <small>${t("kw")}</small><span class="sub">${e(t("at"))} ${e(
-          multiDay ? formatDateTime(this._lang, sum.peak.interval_end) : formatTime(this._lang, sum.peak.interval_end),
-        )}</span>`
-      : "—";
-    const completeness = imp.complete
-      ? `<span class="pill ok">${e(t("complete"))}</span>`
-      : `<span class="pill partial">${e(t("partial"))} · ${this._fmt(1)(imp.coverage)} %</span>`;
     const error = s.error
       ? `<div class="banner warn" role="alert">${e(s.error)} <button data-action="retry">${e(t("retry"))}</button></div>`
       : "";
@@ -881,45 +957,28 @@ export class MojElektroPanel extends HTMLElement {
       ? `<div class="state">${e(meter?.backfill?.state === "running" || meter?.job ? t("noDataBackfill") : t("noData"))}</div>`
       : "";
     const showExport = d.points.some((p) => p.export > 0);
-    const hint = hasAny && this._drillable ? t(d.resolution === "day" ? "dayHint" : "monthHint") : "";
+    const flagged = d.points.some((p) => (d.resolution === "interval" ? p.import_q?.length : p.flagged));
+    const missing = d.points.some((p) => p.import == null);
     return `
       ${error}
-      <section class="summary ${s.dataLoading ? "loading" : ""}" aria-live="polite" aria-labelledby="period-heading">
-        <div class="total">
-          <span class="total-label">${e(t("imported"))}</span>
-          <span class="total-value">${fmt(imp.total)} <small>${t("kwh")}</small></span>
-          <span class="total-meta">${completeness}
-            <span class="quiet">${e(t("readings", { present: imp.present, expected: imp.expected }))}${
-              imp.flagged ? ` · ${e(t("flagged", { n: imp.flagged }))}` : ""
-            }</span></span>
-        </div>
-        <dl class="figures">
-          <div><dt>${e(t("exported"))}</dt><dd>${exportValue}</dd></div>
-          ${
-            multiDay
-              ? `<div><dt>${e(t("dailyAverage"))}</dt><dd>${fmt(sum.daily_average)} <small>${t("kwh")}</small><span class="sub">${e(t("dailyAverageHint"))}</span></dd></div>`
-              : ""
-          }
-          <div><dt>${e(t("peak"))}</dt><dd>${peak}</dd></div>
-        </dl>
-      </section>
-      <section class="card chart-card ${s.dataLoading ? "loading" : ""}">
+      ${this._hero(d)}
+      <section class="chart-section ${s.dataLoading ? "loading" : ""}" aria-labelledby="chart-heading">
         <div class="chart-head">
-          <h2>${e(chartTitle)}</h2>
+          <h2 id="chart-heading" class="section-title">${e(chartTitle)}</h2>
           <div class="chart-tools">
             ${
               d.resolution === "interval"
-                ? `<div role="group" class="seg" aria-label="${e(chartTitle)}">
-                    <button class="chip" data-action="mode" data-mode="energy" aria-pressed="${s.mode === "energy"}">${e(t("energy"))}</button>
-                    <button class="chip" data-action="mode" data-mode="power" aria-pressed="${s.mode === "power"}">${e(t("power"))}</button>
+                ? `<div role="group" class="segmented" aria-label="${e(chartTitle)}">
+                    <button data-action="mode" data-mode="energy" aria-pressed="${s.mode === "energy"}">${e(t("energy"))}</button>
+                    <button data-action="mode" data-mode="power" aria-pressed="${s.mode === "power"}">${e(t("power"))}</button>
                   </div>`
                 : ""
             }
             ${
               this._costChart
-                ? `<div role="group" class="seg" aria-label="${e(t("billing.unit"))}">
-                    <button class="chip" data-action="measure" data-measure="kwh" aria-pressed="${s.measure !== "eur"}">${e(t("kwh"))}</button>
-                    <button class="chip" data-action="measure" data-measure="eur" aria-pressed="${s.measure === "eur"}">€</button>
+                ? `<div role="group" class="segmented" aria-label="${e(t("billing.unit"))}">
+                    <button data-action="measure" data-measure="kwh" aria-pressed="${s.measure !== "eur"}">${e(t("kwh"))}</button>
+                    <button data-action="measure" data-measure="eur" aria-pressed="${s.measure === "eur"}">€</button>
                   </div>`
                 : ""
             }
@@ -928,17 +987,18 @@ export class MojElektroPanel extends HTMLElement {
         </div>
         ${empty}
         <div id="chart-wrap" class="chart-wrap">
-          <div id="chart" class="${this._drillable ? "drill" : ""}" tabindex="0" role="group" aria-roledescription="chart" aria-label="${e(chartTitle)}" ${hint ? 'aria-describedby="chart-hint"' : ""}>${hasAny ? this._chartSvg() : ""}</div>
-          <div id="tooltip" class="tooltip" aria-live="polite">${hasAny ? this._tooltip() : ""}</div>
+          <div id="chart" class="${this._drillable ? "drill" : ""}" tabindex="0" role="group" aria-roledescription="chart" aria-label="${e(chartTitle)}" aria-describedby="tooltip">${hasAny ? this._chartSvg() : ""}</div>
         </div>
+        ${hasAny ? `<div id="tooltip" class="detail-bar" aria-live="polite">${this._tooltip()}</div>` : ""}
         <div class="legend">
           <span><i class="sw import"></i>${e(this._showCost ? t("billing.costLegend") : t("imported"))}</span>
           ${showExport ? `<span><i class="sw export"></i>${e(t("exported"))}</span>` : ""}
-          <span><i class="sw flagged"></i>${e(t("flaggedLegend"))}</span>
-          <span><i class="sw missing"></i>${e(t("missing"))}</span>
-          ${hint ? `<span class="hint" id="chart-hint">${e(hint)}</span>` : ""}
+          ${d.resolution === "day" ? `<span><i class="sw weekend"></i>${e(t("weekend"))}</span>` : ""}
+          ${d.resolution !== "interval" && hasAny ? `<span><i class="sw avg"></i>${e(t("averageLegend"))}</span>` : ""}
+          ${flagged ? `<span><i class="sw flagged"></i>${e(t("flaggedLegend"))}</span>` : ""}
+          ${missing ? `<span><i class="sw missing"></i>${e(t("missing"))}</span>` : ""}
         </div>
-        ${s.showTable ? this._table() : ""}
+        ${s.showTable ? (this._showCost && d.resolution === "day" ? dailyTable({ t, lang: this._lang, billing: s.billing }) : this._table()) : ""}
       </section>`;
   }
 
@@ -962,13 +1022,27 @@ export class MojElektroPanel extends HTMLElement {
     return this._showCost ? costPoints(d.points, d.resolution, this._state.billing) : d.points;
   }
 
+  /** A month still in progress keeps its full width: the days to come are empty slots. */
+  _withFuture(points) {
+    const s = this._state;
+    const d = s.data;
+    if (d.resolution !== "day" || s.span !== "month" || !s.start.endsWith("-01") || !points.length) return points;
+    const end = addDays(addMonths(s.start, 1), -1);
+    const lastDay = String(points.at(-1).start).slice(0, 10);
+    if (lastDay < s.start || lastDay >= end) return points;
+    const out = [...points];
+    for (let day = addDays(lastDay, 1); day <= end; day = addDays(day, 1))
+      out.push({ start: day, import: null, future: true });
+    return out;
+  }
+
   _chartSvg() {
     const d = this._state.data;
     const width = Math.max(260, this._width);
     const height = this._narrow ? 200 : 260;
     const digits = d.resolution === "interval" || this._showCost ? 2 : 0;
     return renderChart({
-      points: this._chartPoints(),
+      points: this._withFuture(this._chartPoints()),
       resolution: d.resolution,
       mode: this._state.mode,
       width,
@@ -976,6 +1050,7 @@ export class MojElektroPanel extends HTMLElement {
       active: this._state.active,
       label: (p) => this._pointLabel(p),
       fmt: this._fmt(digits),
+      averageLabel: this._t("averageLine"),
     });
   }
 
@@ -984,7 +1059,24 @@ export class MojElektroPanel extends HTMLElement {
     const s = this._state;
     const data = s.data;
     const p = data?.points?.[s.active];
-    if (!p) return "";
+    if (!p) {
+      const hint = data?.points?.some((x) => x.import != null) && this._drillable ? t(data.resolution === "day" ? "dayHint" : "monthHint") : "";
+      return hint ? `<span class="quiet" id="chart-hint">${e(hint)}</span>` : "";
+    }
+    const text = this._tooltipText(p);
+    const open =
+      data.resolution === "day"
+        ? `<button class="text-btn" data-action="drill">${e(t("seeIntervals"))}</button>`
+        : data.resolution === "month"
+          ? `<button class="text-btn" data-action="drill">${e(t("openMonth"))}</button>`
+          : "";
+    return `<span class="detail-text">${text}</span>${open}`;
+  }
+
+  _tooltipText(p) {
+    const t = this._t;
+    const s = this._state;
+    const data = s.data;
     if (this._showCost) {
       const cost = this._chartPoints()[s.active]?.import;
       const label = s.data.resolution === "month" ? formatMonth(this._lang, p.start) : formatDay(this._lang, p.start, { dateStyle: "full" });

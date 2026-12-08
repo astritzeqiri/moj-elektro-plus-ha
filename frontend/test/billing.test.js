@@ -212,12 +212,20 @@ describe("billing section", () => {
     const shown = calls.find((c) => c.type.endsWith("/data"));
     const call = calls.find((c) => c.type.endsWith("/billing"));
     expect(call).toMatchObject({ entry_id: "a", start: shown.start, end: shown.end });
+    // The cost leads the page; the bill below shows how it adds up.
+    const hero = root.querySelector(".hero");
+    expect(hero.querySelector(".lead.main dt").textContent).toBe("April 2026 so far");
+    expect(hero.textContent).toContain("Projected bill for April 2026");
+    expect(hero.textContent).toContain("66.50 €");
+    expect(hero.textContent).toContain("21.78 €");
+    expect(hero.textContent).toContain("+10.6 % vs previous month");
+    // How far the month is towards the projected bill: 21.78 of 66.50.
+    expect(hero.querySelector(".share .track").getAttribute("aria-label")).toBe("33 % of the projected bill so far");
+    expect(hero.querySelector(".lead.forecast")).not.toBeNull();
+    expect(hero.textContent).toContain("Effective price");
     const section = root.querySelector(".billing");
-    expect(section.querySelector(".bill-title").textContent).toContain("April 2026 so far");
-    expect(section.textContent).toContain("Projected bill for April 2026");
-    expect(section.textContent).toContain("66.50 €");
-    expect(section.textContent).toContain("21.78 €");
-    expect(section.textContent).toContain("+10.6 % vs previous month");
+    expect(section.querySelector("#billing-heading").textContent).toBe("How the bill adds up");
+    expect(section.querySelector('[role="tablist"]')).toBeNull();
     // The statement has a column for each: to date and projected.
     const head = [...section.querySelectorAll(".statement thead th")].map((th) => th.textContent);
     expect(head.slice(1)).toEqual(["to date", "Projected"]);
@@ -232,9 +240,11 @@ describe("billing section", () => {
   it("shows the bill of a past month, not the current projection", async () => {
     const billing = (msg) => billingResult(msg, { period: { ...periodFor(msg, "month"), first: "2026-03-01", last: "2026-03-31", total: 60.1 } });
     const { root } = await mount({ billing });
+    const hero = root.querySelector(".hero");
+    expect(hero.querySelector(".lead.main dt").textContent).toBe("Bill for March 2026");
+    expect(hero.textContent).toContain("60.10 €");
+    expect(hero.textContent).not.toContain("Projected");
     const section = root.querySelector(".billing");
-    expect(section.querySelector(".bill-title").textContent).toBe("Bill for March 2026");
-    expect(section.textContent).toContain("60.10 €");
     expect(section.textContent).not.toContain("Projected");
     expect(section.querySelectorAll(".statement thead").length).toBe(0);
   });
@@ -242,33 +252,42 @@ describe("billing section", () => {
   it("shows the cost of any other range with prorated fixed charges", async () => {
     const billing = (msg) => billingResult(msg, { period: { ...periodFor(msg, "range"), first: "2026-04-03", last: "2026-04-09" } });
     const { root } = await mount({ billing });
+    const hero = root.querySelector(".hero");
+    expect(hero.querySelector(".lead.main dt").textContent).toMatch(/^Cost for 3.+9 Apr 2026$/);
     const section = root.querySelector(".billing");
-    expect(section.querySelector(".bill-title").textContent).toMatch(/^Cost for 3.+9 Apr 2026$/);
-    expect(section.textContent).toContain("Cost for this period");
     expect(section.textContent).toContain("counted for the days of this period only");
     expect(section.textContent).not.toContain("Projected");
   });
 
-  it("switches tabs: daily costs, tariffs and history", async () => {
+  it("shows daily costs in the chart table, prices and past bills in place", async () => {
     const { root, calls } = await mount();
     root.querySelector('[data-preset="last7"]').click();
     for (let i = 0; i < 4; i++) await flush();
 
-    root.querySelector('[data-tab="daily"]').click();
-    let panel = root.querySelector("#billing-panel");
+    // Daily costs: the € chart's table.
+    root.querySelector('[data-measure="eur"]').click();
+    root.querySelector('[data-action="table"]').click();
+    let panel = root.querySelector(".chart-section table.costs");
     expect(panel.querySelectorAll("tbody tr").length).toBe(9);
     expect(panel.textContent).toContain("missing prices");
     expect(panel.textContent).toContain("partial day (50 %)");
-    expect(root.querySelector('[data-tab="daily"]').getAttribute("aria-selected")).toBe("true");
 
-    root.querySelector('[data-tab="tariff"]').click();
-    panel = root.querySelector("#billing-panel");
+    // Prices open in place and stay open across re-renders.
+    const prices = root.querySelector('[data-section="prices"]');
+    expect(prices.getAttribute("aria-expanded")).toBe("false");
+    expect(root.querySelector("#section-prices").hidden).toBe(true);
+    prices.click();
+    panel = root.querySelector("#section-prices");
+    expect(panel.hidden).toBe(false);
+    expect(root.querySelector('[data-section="prices"]').getAttribute("aria-expanded")).toBe("true");
     expect(panel.textContent).toContain("Petrol · Osnovni paket");
     expect(panel.textContent).toContain("User group 0");
     expect(panel.textContent).toContain("2 · low season · working day");
 
-    root.querySelector('[data-tab="history"]').click();
-    panel = root.querySelector("#billing-panel");
+    root.querySelector('[data-section="history"]').click();
+    panel = root.querySelector("#section-history");
+    // Closed, it already names the latest complete bill.
+    expect(root.querySelector('[data-section="history"]').textContent).toContain("60.10 €");
     const rows = [...panel.querySelectorAll("tbody tr")].map((r) => r.textContent);
     expect(rows[0]).toContain("to date");
     expect(rows[1]).toContain("60.10 €");
@@ -278,7 +297,8 @@ describe("billing section", () => {
     for (let i = 0; i < 4; i++) await flush();
     const last = calls.filter((c) => c.type.endsWith("/billing")).at(-1);
     expect(last).toMatchObject({ start: "2026-03-01", end: "2026-03-31" });
-    expect(root.querySelector('[data-tab="overview"]').getAttribute("aria-selected")).toBe("true");
+    expect(root.querySelector(".hero .lead.main dt").textContent).toContain("March 2026");
+    expect(root.querySelector('[data-preset="thisMonth"]').getAttribute("aria-pressed")).toBe("true");
   });
 
   it("toggles the daily chart between kWh and euros", async () => {
@@ -331,7 +351,9 @@ describe("billing section", () => {
     const total = root.querySelector(".statement tr.total-row").textContent;
     expect(total).toContain("—");
     expect(total).not.toContain("0.00 €");
-    expect(root.querySelector(".bill-lead dd").textContent).toMatch(/^—/);
+    // Without a total the page leads with the energy, never with 0.00 €.
+    expect(root.querySelector(".hero .total-label").textContent).toBe("Imported");
+    expect(root.querySelector(".hero").textContent).not.toContain("€");
   });
 
   it("keeps the page working when billing fails", async () => {
@@ -345,9 +367,10 @@ describe("billing section", () => {
 
   it("renders in Slovenian", async () => {
     const { root } = await mount({ lang: "sl" });
-    expect(root.querySelector(".billing").textContent).toContain("Napoved računa");
-    expect(root.querySelector(".bill-title").textContent).toContain("do zdaj");
-    expect(root.querySelector(".billing").textContent).toContain("66,50 €");
+    expect(root.querySelector(".hero").textContent).toContain("Napoved računa");
+    expect(root.querySelector(".hero .lead.main dt").textContent).toContain("do zdaj");
+    expect(root.querySelector(".hero").textContent).toContain("66,50 €");
+    expect(root.querySelector("#billing-heading").textContent).toBe("Kako je sestavljen račun");
   });
 });
 
@@ -384,6 +407,33 @@ describe("dynamic packages without a paid Selectra plan", () => {
   });
 });
 
+describe("prices that could not be refreshed", () => {
+  const withFallback = (from, dataLast = "2026-04-09") => (msg) => {
+    const result = billingResult(msg);
+    result.period.data_last = dataLast;
+    result.tariff.source = "selectra";
+    result.tariff.last_error = "rate_limited";
+    result.tariff.fallback_from = from;
+    return result;
+  };
+
+  it("says which day's prices the latest costs use", async () => {
+    const { root } = await mount({ billing: withFallback("2026-04-06") });
+    const banner = root.querySelector(".billing .banner.warn").textContent;
+    expect(banner).toContain("could not be refreshed");
+    expect(banner).toContain("6 April 2026");
+    // Costs are still shown, not hidden or zeroed.
+    expect(root.querySelector(".billing").textContent).toContain("66.50 €");
+  });
+
+  it("is not shown for periods that end before that day", async () => {
+    const { root } = await mount({ billing: withFallback("2026-04-06", "2026-04-05") });
+    // Not above the bill; the Prices section still says where its prices come from.
+    expect(root.querySelector(".billing > .banner")).toBeNull();
+    expect(root.querySelector(".bill-main").textContent).not.toContain("could not be refreshed");
+  });
+});
+
 describe("real bills", () => {
   const march = (actual) => (msg) =>
     billingResult(msg, {
@@ -397,7 +447,7 @@ describe("real bills", () => {
 
   it("is entered on a past month's bill and compared with the calculation", async () => {
     const { root, calls } = await mount({ billing: march(null), actualBill: (msg) => ({ month: msg.month, total: msg.total }) });
-    const section = root.querySelector(".billing");
+    const section = root.querySelector(".hero");
     expect(section.textContent).toContain("Add the amount from your bill");
 
     root.querySelector('[data-action="actual-edit"]').click();
@@ -429,7 +479,7 @@ describe("real bills", () => {
     expect(lead.querySelector(".diff").classList.contains("more")).toBe(true);
     expect(root.activeElement?.dataset.action).toBe("actual-edit");
 
-    root.querySelector('[data-tab="history"]').click();
+    root.querySelector('[data-section="history"]').click();
     const row = root.querySelector('[data-month="2026-03"]').closest("tr");
     expect(row.querySelector("td.actual").textContent).toContain("60.85 €");
     expect(row.querySelector("td.actual .diff.more").textContent).toBe("+0.75 €");
